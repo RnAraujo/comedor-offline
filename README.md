@@ -4,11 +4,11 @@ Aplicación local para apoyar el registro de atención del comedor universitario
 
 ## Estado
 
-Versión `0.1.0`: infraestructura inicial. La aplicación carga su configuración JSON, crea las carpetas locales de base de datos y respaldos, inicializa un log JSON y muestra la configuración activa. La interfaz TUI, SQLite y los casos de uso de atención se incorporarán en versiones posteriores.
+Versión `0.2.0`: la aplicación carga su configuración JSON, prepara las carpetas locales, inicializa un log JSON, crea automáticamente una base de datos SQLite y controla la versión de su esquema. La TUI y los casos de uso de atención se incorporarán en versiones posteriores.
 
 ## Requisitos
 
-- Go 1.25 o posterior para compilar desde el código fuente.
+- Go 1.26 o posterior para compilar desde el código fuente (requerido por la versión del driver SQLite usada en esta entrega).
 
 ## Ejecución
 
@@ -24,7 +24,7 @@ Se puede indicar otro archivo de configuración con `-config`:
 go run ./cmd/comedor -config ruta/config.json
 ```
 
-Las rutas relativas de `storage` se resuelven desde la carpeta del archivo de configuración. Al iniciar, la aplicación prepara las carpetas configuradas y escribe logs en formato JSON.
+Las rutas relativas de `storage` se resuelven desde la carpeta del archivo de configuración. Al iniciar, la aplicación prepara las carpetas configuradas, escribe logs en formato JSON y crea `schema_version` junto con las tablas iniciales en SQLite.
 
 ## Configuración
 
@@ -33,5 +33,5 @@ Las rutas relativas de `storage` se resuelven desde la carpeta del archivo de co
 ## Compilar para Windows
 
 ```sh
-GOOS=windows GOARCH=amd64 go build -o dist/Comedor.exe ./cmd/comedor
+GOOS=windows GOARCH=amd64 go build -o Comedor.exe ./cmd/comedor
 ```

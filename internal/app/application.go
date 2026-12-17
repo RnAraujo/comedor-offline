@@ -15,7 +15,7 @@ func (a *Application) Run() error {
 	cfg := a.Ctx.Config
 	a.Ctx.Logger.Info("application started", "version", cfg.Application.Version)
 	fmt.Printf("%s v%s\n", cfg.Application.Name, cfg.Application.Version)
-	fmt.Println("Preparación local completada.")
+	fmt.Println("Base de datos SQLite lista.")
 	if cfg.Institution.University != "" {
 		fmt.Printf("Universidad: %s\n", cfg.Institution.University)
 	}

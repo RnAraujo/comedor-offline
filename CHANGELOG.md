@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.0] - Persistencia SQLite inicial
+
+- Se añadió `modernc.org/sqlite` y una capa de apertura basada en `database/sql`.
+- La base de datos y el esquema inicial se crean automáticamente al arrancar.
+- Se añadió `schema_version` para controlar la versión del esquema.
+- El esquema inicial incluye estudiantes, modalidades, horarios, atenciones, intentos, operadores y registros provisionales.
+- La conexión queda disponible en el contexto de aplicación para los próximos repositorios.
+- La versión mínima de Go sube a 1.26 por el requisito del driver disponible en el entorno.
+
 ## [0.1.0] - Infraestructura inicial
 
 - Se amplió la configuración JSON para almacenamiento, institución e interfaz.
