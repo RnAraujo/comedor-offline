@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.1] - Ajustes de estudiantes y pantalla
+
+- Se eliminó el campo UUID del modelo y del esquema. La migración de esquema 1 a 2 conserva los demás campos y relaciones de estudiantes existentes.
+- Se ajustó el ancho útil de los paneles TUI para conservar el borde derecho y responder al tamaño de la terminal.
+- Se añadió paginación SQLite para estudiantes, con lotes de hasta 100 registros en F4.
+
+## [0.9.0] - CRUD de modelos
+
+- Se añadieron operaciones crear, consultar, listar, actualizar y eliminar para estudiantes, modalidades de acceso, horarios, operadores, categorías provisionales y estudiantes provisionales.
+- F4 abre el menú de administración con formularios para altas y ediciones, selección de registros y confirmación antes de eliminar.
+- Se añadieron consultas por ID y fecha para atenciones e intentos; ambos historiales conservan operaciones de alta y lectura.
+- Se agregaron validaciones de datos en la capa de aplicación y traducción de restricciones SQLite a conflictos de repositorio.
+- Se conectó el servicio de administración al contexto principal de la aplicación.
+
 ## [0.8.0] - Reportes
 
 - Se añadieron consultas SQLite para totales diarios, desglose por modalidad y horario, y detalle de atenciones libres.

@@ -5,7 +5,6 @@ import "time"
 // Student is a registered university student who may be eligible for meals.
 type Student struct {
 	ID                 int64
-	UID                string
 	Code               string
 	DNI                string
 	FirstName          string

@@ -4,15 +4,33 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"edu.unap.comedor/internal/application/attendance"
+	"edu.unap.comedor/internal/application/management"
 	"edu.unap.comedor/internal/application/reports"
 	"edu.unap.comedor/internal/context"
 	sqliterepo "edu.unap.comedor/internal/database/repository"
 	"edu.unap.comedor/internal/presentation/tui"
 )
 
-type Application struct{ Ctx *context.ApplicationContext }
+type Application struct {
+	Ctx               *context.ApplicationContext
+	ManagementService *management.Service
+}
 
-func New(c *context.ApplicationContext) *Application { return &Application{Ctx: c} }
+func New(c *context.ApplicationContext) *Application {
+	return &Application{
+		Ctx: c,
+		ManagementService: management.NewService(
+			sqliterepo.NewStudentRepository(c.DB),
+			sqliterepo.NewAccessModalityRepository(c.DB),
+			sqliterepo.NewServiceScheduleRepository(c.DB),
+			sqliterepo.NewOperatorRepository(c.DB),
+			sqliterepo.NewProvisionalCategoryRepository(c.DB),
+			sqliterepo.NewProvisionalStudentRepository(c.DB),
+			sqliterepo.NewMealRegistrationRepository(c.DB),
+			sqliterepo.NewMealAttemptLogRepository(c.DB),
+		),
+	}
+}
 
 // Run starts the current first-version console shell.
 func (a *Application) Run() error {
@@ -26,7 +44,7 @@ func (a *Application) Run() error {
 	reportsRepo := sqliterepo.NewReportsRepository(a.Ctx.DB)
 	attendanceService := attendance.NewService(studentRepo, modalityRepo, scheduleRepo, registrationRepo, attemptRepo)
 	reportsService := reports.NewService(reportsRepo)
-	program := tea.NewProgram(tui.New(cfg, attendanceService, reportsService), tea.WithAltScreen())
+	program := tea.NewProgram(tui.New(cfg, attendanceService, reportsService, a.ManagementService), tea.WithAltScreen())
 	if _, err := program.Run(); err != nil {
 		return err
 	}

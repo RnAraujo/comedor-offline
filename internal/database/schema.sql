@@ -10,7 +10,6 @@ CREATE TABLE access_modalities (
 
 CREATE TABLE students (
     id INTEGER PRIMARY KEY,
-    student_uid TEXT NOT NULL UNIQUE,
     student_code TEXT NOT NULL UNIQUE,
     dni TEXT NOT NULL UNIQUE CHECK (length(dni) = 8 AND dni NOT GLOB '*[^0-9]*'),
     first_name TEXT NOT NULL,

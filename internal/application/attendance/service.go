@@ -84,6 +84,7 @@ type Result struct {
 	Status       entities.AttemptResult
 	Detail       string
 	Student      *entities.Student
+	Modality     *entities.AccessModality
 	Registration *entities.MealRegistration
 	Previous     *entities.MealRegistration
 }
@@ -99,28 +100,34 @@ func (s *Service) RegisterStudent(ctx context.Context, request Request) (Result,
 		return s.fail(ctx, request, nil, fmt.Errorf("find student: %w", err))
 	}
 	studentResult := &student
-
-	schedule, result, err := s.loadOpenSchedule(ctx, request, studentResult)
-	if err != nil || result != nil {
-		return resultOrError(result, err)
-	}
 	modality, err := s.modalities.FindByID(ctx, student.AccessModalityID)
 	if err != nil {
 		return s.fail(ctx, request, studentResult, fmt.Errorf("find student access modality: %w", err))
 	}
+	withModality := func(result Result, err error) (Result, error) {
+		result.Modality = &modality
+		return result, err
+	}
+	schedule, result, err := s.loadOpenSchedule(ctx, request, studentResult)
+	if err != nil || result != nil {
+		if result != nil {
+			result.Modality = &modality
+		}
+		return resultOrError(result, err)
+	}
 	if !modality.IsActive {
-		return s.reject(ctx, request, studentResult, entities.AttemptNotEligible, "La modalidad de acceso del estudiante está inactiva.")
+		return withModality(s.reject(ctx, request, studentResult, entities.AttemptNotEligible, "La modalidad de acceso del estudiante está inactiva."))
 	}
 	if !student.IsBeneficiary || !student.IsEligibleFor(request.Meal) {
-		return s.reject(ctx, request, studentResult, entities.AttemptNotEligible, "El estudiante no es beneficiario elegible para este servicio.")
+		return withModality(s.reject(ctx, request, studentResult, entities.AttemptNotEligible, "El estudiante no es beneficiario elegible para este servicio."))
 	}
 
 	previous, err := s.registrations.FindBeneficiary(ctx, schedule.ID, student.ID)
 	if err == nil {
-		return s.rejectWithPrevious(ctx, request, studentResult, previous, "El estudiante ya fue atendido en este servicio.")
+		return withModality(s.rejectWithPrevious(ctx, request, studentResult, previous, "El estudiante ya fue atendido en este servicio."))
 	}
 	if !errors.Is(err, repository.ErrNotFound) {
-		return s.fail(ctx, request, studentResult, fmt.Errorf("check previous attendance: %w", err))
+		return withModality(s.fail(ctx, request, studentResult, fmt.Errorf("check previous attendance: %w", err)))
 	}
 
 	studentID := student.ID
@@ -131,14 +138,14 @@ func (s *Service) RegisterStudent(ctx context.Context, request Request) (Result,
 	if errors.Is(err, repository.ErrConflict) {
 		previous, lookupErr := s.registrations.FindBeneficiary(ctx, schedule.ID, student.ID)
 		if lookupErr == nil {
-			return s.rejectWithPrevious(ctx, request, studentResult, previous, "El estudiante ya fue atendido en este servicio.")
+			return withModality(s.rejectWithPrevious(ctx, request, studentResult, previous, "El estudiante ya fue atendido en este servicio."))
 		}
-		return s.fail(ctx, request, studentResult, fmt.Errorf("attendance conflict: %w", err))
+		return withModality(s.fail(ctx, request, studentResult, fmt.Errorf("attendance conflict: %w", err)))
 	}
 	if err != nil {
-		return s.fail(ctx, request, studentResult, fmt.Errorf("create attendance: %w", err))
+		return withModality(s.fail(ctx, request, studentResult, fmt.Errorf("create attendance: %w", err)))
 	}
-	return s.accept(ctx, request, studentResult, registration, entities.AttemptBeneficiaryOK, "Atención registrada.")
+	return withModality(s.accept(ctx, request, studentResult, registration, entities.AttemptBeneficiaryOK, "Atención registrada."))
 }
 
 // RegisterFree validates free mode and records an attendee outside the beneficiary list.

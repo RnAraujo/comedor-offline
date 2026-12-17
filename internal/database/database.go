@@ -10,9 +10,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const latestSchemaVersion = 1
+const latestSchemaVersion = 2
 
-//go:embed schema.sql
+//go:embed schema.sql migration_2.sql
 var schemaFiles embed.FS
 
 // Open opens the SQLite database, enables foreign keys, and applies migrations.
@@ -29,13 +29,17 @@ func Open(path string) (*sql.DB, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("connect to SQLite database: %w", err)
 	}
-	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
+	if _, err := db.Exec("PRAGMA foreign_keys = OFF"); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("enable SQLite foreign keys: %w", err)
+		return nil, fmt.Errorf("disable SQLite foreign keys for migration: %w", err)
 	}
 	if err := migrate(context.Background(), db); err != nil {
 		_ = db.Close()
 		return nil, err
+	}
+	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("enable SQLite foreign keys: %w", err)
 	}
 	return db, nil
 }
@@ -63,7 +67,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if current > latestSchemaVersion {
 		return fmt.Errorf("database schema version %d is newer than supported version %d", current, latestSchemaVersion)
 	}
-	if current < 1 {
+	if current == 0 {
 		schema, err := schemaFiles.ReadFile("schema.sql")
 		if err != nil {
 			return fmt.Errorf("read initial database schema: %w", err)
@@ -77,8 +81,27 @@ func migrate(ctx context.Context, db *sql.DB) error {
 				return fmt.Errorf("apply initial database schema: %w", err)
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE schema_version SET version = 1 WHERE id = 1`); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE schema_version SET version = ? WHERE id = 1`, latestSchemaVersion); err != nil {
 			return fmt.Errorf("record schema version: %w", err)
+		}
+		current = latestSchemaVersion
+	}
+	if current < 2 {
+		migration, err := schemaFiles.ReadFile("migration_2.sql")
+		if err != nil {
+			return fmt.Errorf("read database migration 2: %w", err)
+		}
+		for _, statement := range strings.Split(string(migration), ";") {
+			statement = strings.TrimSpace(statement)
+			if statement == "" {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("apply database migration 2: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE schema_version SET version = 2 WHERE id = 1`); err != nil {
+			return fmt.Errorf("record schema version 2: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

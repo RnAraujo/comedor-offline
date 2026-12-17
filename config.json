@@ -1,7 +1,7 @@
 {
   "application": {
     "name": "Comedor Offline",
-    "version": "0.8.0"
+    "version": "0.9.1"
   },
   "storage": {
     "database_path": "database/comedor.db",
@@ -9,8 +9,8 @@
     "backup_path": "backups"
   },
   "institution": {
-    "university": "",
-    "window": ""
+    "university": "Universidad Nacional del Altiplano",
+    "window": "venta 001"
   },
   "interface": {
     "language": "es",
