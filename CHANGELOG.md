@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0] - Repositorios
+
+- Se definieron interfaces de repositorio en el dominio para estudiantes, horarios, atenciones e intentos.
+- Se añadieron adaptadores SQLite para buscar estudiantes por DNI o código, consultar horarios, detectar atenciones existentes, registrar atenciones y persistir intentos.
+- Se añadieron errores comunes de registro no encontrado y conflicto de unicidad.
+
+## [0.4.0] - Dominio
+
+- Se añadieron entidades independientes de infraestructura para estudiantes, modalidades de acceso, operadores, horarios, atenciones, intentos y registros provisionales.
+- Se añadieron tipos para servicios de comida, tipos de registro y resultados de intentos.
+- Se incorporaron reglas puras de elegibilidad por comida y disponibilidad de horario.
+
 ## [0.3.0] - Interfaz TUI
 
 - Se añadió la pantalla principal con Bubble Tea, Bubbles y Lip Gloss.

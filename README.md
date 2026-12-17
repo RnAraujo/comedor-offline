@@ -4,7 +4,7 @@ Aplicación local para apoyar el registro de atención del comedor universitario
 
 ## Estado
 
-Versión `0.3.0`: la aplicación carga su configuración JSON, prepara las carpetas locales, inicializa un log JSON, crea automáticamente una base de datos SQLite y controla la versión de su esquema. Incluye una pantalla principal navegable por teclado; las operaciones de negocio se incorporarán en las siguientes etapas.
+Versión `0.5.0`: incorpora entidades de dominio y repositorios SQLite para consultar estudiantes y horarios, consultar y registrar atenciones, y guardar cada intento. Los casos de uso y la integración de estas operaciones con la interfaz todavía se incorporarán en siguientes etapas.
 
 ## Requisitos
 
