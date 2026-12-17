@@ -1,0 +1,22 @@
+# Ejecutables
+*.exe
+
+# Base de datos
+*.db
+*.db-journal
+
+# Logs
+*.log
+
+# VSCode
+.vscode/
+
+# JetBrains
+.idea/
+
+# Binarios
+/bin
+/dist
+
+# Backups
+backups/
