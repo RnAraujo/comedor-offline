@@ -12,6 +12,14 @@ import (
 	domainrepo "edu.unap.comedor/internal/domain/repository"
 )
 
+var (
+	_ domainrepo.StudentRepository          = (*StudentRepository)(nil)
+	_ domainrepo.AccessModalityRepository   = (*AccessModalityRepository)(nil)
+	_ domainrepo.ServiceScheduleRepository  = (*ServiceScheduleRepository)(nil)
+	_ domainrepo.MealRegistrationRepository = (*MealRegistrationRepository)(nil)
+	_ domainrepo.MealAttemptLogRepository   = (*MealAttemptLogRepository)(nil)
+)
+
 // StudentRepository is the SQLite implementation of the student repository.
 type StudentRepository struct{ db *sql.DB }
 
@@ -30,6 +38,37 @@ func (r *StudentRepository) FindByIdentifier(ctx context.Context, identifier str
 	}
 	student, err = scanStudent(r.db.QueryRowContext(ctx, studentSelect+` WHERE student_code = ?`, identifier))
 	return student, mapNotFound(err)
+}
+
+// AccessModalityRepository is the SQLite implementation of the modality repository.
+type AccessModalityRepository struct{ db *sql.DB }
+
+// NewAccessModalityRepository creates a SQLite-backed modality repository.
+func NewAccessModalityRepository(db *sql.DB) *AccessModalityRepository {
+	return &AccessModalityRepository{db: db}
+}
+
+// FindByID returns an access category by its database identifier.
+func (r *AccessModalityRepository) FindByID(ctx context.Context, id int64) (entities.AccessModality, error) {
+	var modality entities.AccessModality
+	var createdAt, updatedAt string
+	err := r.db.QueryRowContext(ctx, `SELECT id, alias, name, description, is_active, created_at, updated_at
+FROM access_modalities WHERE id = ?`, id).Scan(
+		&modality.ID, &modality.Alias, &modality.Name, &modality.Description,
+		&modality.IsActive, &createdAt, &updatedAt,
+	)
+	if err != nil {
+		return entities.AccessModality{}, mapNotFound(err)
+	}
+	modality.CreatedAt, err = parseSQLiteTime(createdAt)
+	if err != nil {
+		return entities.AccessModality{}, fmt.Errorf("parse modality created_at: %w", err)
+	}
+	modality.UpdatedAt, err = parseSQLiteTime(updatedAt)
+	if err != nil {
+		return entities.AccessModality{}, fmt.Errorf("parse modality updated_at: %w", err)
+	}
+	return modality, nil
 }
 
 const studentSelect = `SELECT id, student_uid, student_code, dni, first_name, last_name,

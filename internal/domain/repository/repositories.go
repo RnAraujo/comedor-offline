@@ -20,6 +20,11 @@ type StudentRepository interface {
 	FindByIdentifier(context.Context, string) (entities.Student, error)
 }
 
+// AccessModalityRepository reads access categories assigned to students.
+type AccessModalityRepository interface {
+	FindByID(context.Context, int64) (entities.AccessModality, error)
+}
+
 // ServiceScheduleRepository reads configured meal schedules.
 type ServiceScheduleRepository interface {
 	FindByDateAndMeal(context.Context, time.Time, entities.MealType) (entities.ServiceSchedule, error)

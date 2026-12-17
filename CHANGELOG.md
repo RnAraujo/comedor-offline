@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0] - Casos de uso
+
+- Se añadieron servicios de aplicación para buscar estudiantes y coordinar la atención de beneficiarios y asistentes libres.
+- El registro valida horario, modalidad activa, elegibilidad, modalidad libre y duplicados, y conserva el intento y su resultado.
+- Los casos de uso devuelven el resultado anterior cuando detectan una atención duplicada.
+
 ## [0.5.0] - Repositorios
 
 - Se definieron interfaces de repositorio en el dominio para estudiantes, horarios, atenciones e intentos.

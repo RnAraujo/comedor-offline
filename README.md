@@ -4,7 +4,7 @@ Aplicación local para apoyar el registro de atención del comedor universitario
 
 ## Estado
 
-Versión `0.5.0`: incorpora entidades de dominio y repositorios SQLite para consultar estudiantes y horarios, consultar y registrar atenciones, y guardar cada intento. Los casos de uso y la integración de estas operaciones con la interfaz todavía se incorporarán en siguientes etapas.
+Versión `0.6.0`: incorpora servicios de aplicación para buscar estudiantes y gestionar intentos de atención de beneficiarios y asistentes libres. Los servicios validan horario, modalidad activa, elegibilidad, modalidad libre y duplicados, y guardan el resultado de cada intento. La integración con la pantalla TUI y el flujo operativo completo corresponden a la siguiente etapa.
 
 ## Requisitos
 
