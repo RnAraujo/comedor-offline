@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.0] - Interfaz TUI
+
+- Se añadió la pantalla principal con Bubble Tea, Bubbles y Lip Gloss.
+- La pantalla muestra fecha, hora, servicio, ventanilla, búsqueda, estado, estadísticas y atajos.
+- ESC sale de la aplicación; los demás atajos indican el estado de las funciones aún no implementadas.
+
 ## [0.2.0] - Persistencia SQLite inicial
 
 - Se añadió `modernc.org/sqlite` y una capa de apertura basada en `database/sql`.

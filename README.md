@@ -4,7 +4,7 @@ Aplicación local para apoyar el registro de atención del comedor universitario
 
 ## Estado
 
-Versión `0.2.0`: la aplicación carga su configuración JSON, prepara las carpetas locales, inicializa un log JSON, crea automáticamente una base de datos SQLite y controla la versión de su esquema. La TUI y los casos de uso de atención se incorporarán en versiones posteriores.
+Versión `0.3.0`: la aplicación carga su configuración JSON, prepara las carpetas locales, inicializa un log JSON, crea automáticamente una base de datos SQLite y controla la versión de su esquema. Incluye una pantalla principal navegable por teclado; las operaciones de negocio se incorporarán en las siguientes etapas.
 
 ## Requisitos
 
@@ -24,7 +24,7 @@ Se puede indicar otro archivo de configuración con `-config`:
 go run ./cmd/comedor -config ruta/config.json
 ```
 
-Las rutas relativas de `storage` se resuelven desde la carpeta del archivo de configuración. Al iniciar, la aplicación prepara las carpetas configuradas, escribe logs en formato JSON y crea `schema_version` junto con las tablas iniciales en SQLite.
+Las rutas relativas de `storage` se resuelven desde la carpeta del archivo de configuración. Al iniciar, la aplicación prepara las carpetas configuradas, escribe logs en formato JSON y crea `schema_version` junto con las tablas iniciales en SQLite. La pantalla principal muestra el servicio y ventanilla configurados y ofrece los atajos definidos en el documento técnico. En esta etapa, las acciones de registro, reportes y respaldo muestran su estado de implementación.
 
 ## Configuración
 
