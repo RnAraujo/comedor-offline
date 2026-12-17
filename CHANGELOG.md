@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.8.0] - Reportes
+
+- Se añadieron consultas SQLite para totales diarios, desglose por modalidad y horario, y detalle de atenciones libres.
+- Se creó el caso de uso que reúne las vistas del reporte diario.
+- F3 abre una vista desplazable con las cuatro secciones; la pantalla principal también muestra los totales diarios.
+- Los reportes se actualizan al abrirlos y después de una atención registrada correctamente.
+
+## [0.7.0] - Registro de atención
+
+- Se conectó la interfaz TUI con los servicios de aplicación y repositorios SQLite.
+- ENTER registra al estudiante buscado por DNI o código, con validación de servicio, horario, modalidad, elegibilidad y duplicados.
+- F2 abre el formulario de atención libre cuando hay un servicio activo.
+- La pantalla muestra el servicio vigente, los datos encontrados y los datos de la atención anterior si ya existe un registro.
+- Las operaciones de persistencia se ejecutan como comandos de Bubble Tea para mantener la pantalla receptiva.
+- Se requiere configurar la ventanilla y cargar previamente estudiantes, modalidades y horarios en SQLite.
+
 ## [0.6.0] - Casos de uso
 
 - Se añadieron servicios de aplicación para buscar estudiantes y coordinar la atención de beneficiarios y asistentes libres.

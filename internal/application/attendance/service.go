@@ -11,6 +11,13 @@ import (
 	"edu.unap.comedor/internal/domain/repository"
 )
 
+var (
+	// ErrNoActiveSchedule means that no enabled meal schedule covers the current time.
+	ErrNoActiveSchedule = errors.New("no active meal schedule")
+	// ErrAmbiguousSchedule means multiple meal schedules are open at the same time.
+	ErrAmbiguousSchedule = errors.New("multiple active meal schedules")
+)
+
 // Service coordinates attendance rules and persistence.
 type Service struct {
 	students      repository.StudentRepository
@@ -29,6 +36,28 @@ func NewService(
 	attempts repository.MealAttemptLogRepository,
 ) *Service {
 	return &Service{students: students, modalities: modalities, schedules: schedules, registrations: registrations, attempts: attempts}
+}
+
+// CurrentSchedule returns the unique enabled meal schedule open at the given time.
+func (s *Service) CurrentSchedule(ctx context.Context, at time.Time) (entities.ServiceSchedule, error) {
+	schedules, err := s.schedules.FindByDate(ctx, at)
+	if err != nil {
+		return entities.ServiceSchedule{}, fmt.Errorf("list today's schedules: %w", err)
+	}
+	var active *entities.ServiceSchedule
+	for index := range schedules {
+		if !schedules[index].IsOpenAt(at) {
+			continue
+		}
+		if active != nil {
+			return entities.ServiceSchedule{}, ErrAmbiguousSchedule
+		}
+		active = &schedules[index]
+	}
+	if active == nil {
+		return entities.ServiceSchedule{}, ErrNoActiveSchedule
+	}
+	return *active, nil
 }
 
 // Request contains the information shared by beneficiary and free attendance workflows.

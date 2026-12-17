@@ -1,0 +1,140 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+
+	"edu.unap.comedor/internal/domain/entities"
+	domainrepo "edu.unap.comedor/internal/domain/repository"
+)
+
+// ReportsRepository is the SQLite implementation of daily report queries.
+type ReportsRepository struct{ db *sql.DB }
+
+// NewReportsRepository creates a SQLite-backed reports repository.
+func NewReportsRepository(db *sql.DB) *ReportsRepository { return &ReportsRepository{db: db} }
+
+// Daily returns daily totals and totals grouped by meal.
+func (r *ReportsRepository) Daily(ctx context.Context, date time.Time) (entities.DailyReport, error) {
+	day := date.Format("2006-01-02")
+	report := entities.DailyReport{Date: date}
+	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*),
+COALESCE(SUM(CASE WHEN registration_type = 'beneficiary' THEN 1 ELSE 0 END), 0),
+COALESCE(SUM(CASE WHEN registration_type = 'free' THEN 1 ELSE 0 END), 0)
+FROM meal_registrations r JOIN service_schedules s ON s.id = r.schedule_id
+WHERE s.service_date = ?`, day).Scan(&report.Total, &report.BeneficiaryCount, &report.FreeCount)
+	if err != nil {
+		return entities.DailyReport{}, fmt.Errorf("query daily attendance totals: %w", err)
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT s.meal_type, COUNT(r.id),
+COALESCE(SUM(CASE WHEN r.registration_type = 'beneficiary' THEN 1 ELSE 0 END), 0),
+COALESCE(SUM(CASE WHEN r.registration_type = 'free' THEN 1 ELSE 0 END), 0)
+FROM service_schedules s LEFT JOIN meal_registrations r ON r.schedule_id = s.id
+WHERE s.service_date = ? GROUP BY s.id, s.meal_type ORDER BY s.start_time`, day)
+	if err != nil {
+		return entities.DailyReport{}, fmt.Errorf("query daily meal totals: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var meal entities.MealCount
+		if err := rows.Scan(&meal.Meal, &meal.Total, &meal.BeneficiaryCount, &meal.FreeCount); err != nil {
+			return entities.DailyReport{}, fmt.Errorf("scan daily meal totals: %w", err)
+		}
+		report.Meals = append(report.Meals, meal)
+	}
+	if err := rows.Err(); err != nil {
+		return entities.DailyReport{}, fmt.Errorf("read daily meal totals: %w", err)
+	}
+	return report, nil
+}
+
+// ByModality groups successful beneficiary registrations by access modality.
+func (r *ReportsRepository) ByModality(ctx context.Context, date time.Time) ([]entities.ModalityReport, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT a.name, COUNT(*)
+FROM meal_registrations r
+JOIN service_schedules s ON s.id = r.schedule_id
+JOIN students st ON st.id = r.student_id
+JOIN access_modalities a ON a.id = st.access_modality_id
+WHERE s.service_date = ? AND r.registration_type = 'beneficiary'
+GROUP BY a.id, a.name ORDER BY a.name`, date.Format("2006-01-02"))
+	if err != nil {
+		return nil, fmt.Errorf("query attendance by modality: %w", err)
+	}
+	defer rows.Close()
+
+	reports := make([]entities.ModalityReport, 0)
+	for rows.Next() {
+		var report entities.ModalityReport
+		if err := rows.Scan(&report.ModalityName, &report.Count); err != nil {
+			return nil, fmt.Errorf("scan modality report: %w", err)
+		}
+		reports = append(reports, report)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read modality report: %w", err)
+	}
+	return reports, nil
+}
+
+// BySchedule groups daily registrations by configured meal schedule.
+func (r *ReportsRepository) BySchedule(ctx context.Context, date time.Time) ([]entities.ScheduleReport, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT s.id, s.meal_type, s.start_time, s.end_time, COUNT(r.id),
+COALESCE(SUM(CASE WHEN r.registration_type = 'beneficiary' THEN 1 ELSE 0 END), 0),
+COALESCE(SUM(CASE WHEN r.registration_type = 'free' THEN 1 ELSE 0 END), 0)
+FROM service_schedules s LEFT JOIN meal_registrations r ON r.schedule_id = s.id
+WHERE s.service_date = ?
+GROUP BY s.id, s.meal_type, s.start_time, s.end_time ORDER BY s.start_time`, date.Format("2006-01-02"))
+	if err != nil {
+		return nil, fmt.Errorf("query attendance by schedule: %w", err)
+	}
+	defer rows.Close()
+
+	reports := make([]entities.ScheduleReport, 0)
+	for rows.Next() {
+		var report entities.ScheduleReport
+		if err := rows.Scan(&report.ScheduleID, &report.Meal, &report.StartTime, &report.EndTime,
+			&report.Total, &report.BeneficiaryCount, &report.FreeCount); err != nil {
+			return nil, fmt.Errorf("scan schedule report: %w", err)
+		}
+		reports = append(reports, report)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read schedule report: %w", err)
+	}
+	return reports, nil
+}
+
+// FreeAttendance lists all free attendees registered on the given day.
+func (r *ReportsRepository) FreeAttendance(ctx context.Context, date time.Time) ([]entities.FreeAttendanceReport, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT r.registered_at, s.meal_type, r.free_name,
+r.free_identifier, r.window_name FROM meal_registrations r
+JOIN service_schedules s ON s.id = r.schedule_id
+WHERE s.service_date = ? AND r.registration_type = 'free'
+ORDER BY r.registered_at, r.id`, date.Format("2006-01-02"))
+	if err != nil {
+		return nil, fmt.Errorf("query free attendance report: %w", err)
+	}
+	defer rows.Close()
+
+	reports := make([]entities.FreeAttendanceReport, 0)
+	for rows.Next() {
+		var report entities.FreeAttendanceReport
+		var registeredAt string
+		if err := rows.Scan(&registeredAt, &report.Meal, &report.Name, &report.Identifier, &report.WindowName); err != nil {
+			return nil, fmt.Errorf("scan free attendance report: %w", err)
+		}
+		report.RegisteredAt, err = parseSQLiteTime(registeredAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse free attendance timestamp: %w", err)
+		}
+		reports = append(reports, report)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read free attendance report: %w", err)
+	}
+	return reports, nil
+}
+
+var _ domainrepo.ReportRepository = (*ReportsRepository)(nil)

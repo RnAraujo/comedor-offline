@@ -136,6 +136,44 @@ is_enabled, free_mode_enabled FROM service_schedules WHERE service_date = ? AND 
 	return schedule, nil
 }
 
+// FindByDate lists all configured meal schedules for a calendar date.
+func (r *ServiceScheduleRepository) FindByDate(ctx context.Context, date time.Time) ([]entities.ServiceSchedule, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, service_date, meal_type, start_time, end_time,
+is_enabled, free_mode_enabled FROM service_schedules WHERE service_date = ? ORDER BY start_time`,
+		date.Format("2006-01-02"))
+	if err != nil {
+		return nil, fmt.Errorf("list service schedules: %w", err)
+	}
+	defer rows.Close()
+
+	schedules := make([]entities.ServiceSchedule, 0)
+	for rows.Next() {
+		var schedule entities.ServiceSchedule
+		var serviceDate, startTime, endTime string
+		if err := rows.Scan(&schedule.ID, &serviceDate, &schedule.Meal, &startTime, &endTime,
+			&schedule.IsEnabled, &schedule.FreeModeEnabled); err != nil {
+			return nil, fmt.Errorf("scan service schedule: %w", err)
+		}
+		schedule.ServiceDate, err = time.ParseInLocation("2006-01-02", serviceDate, date.Location())
+		if err != nil {
+			return nil, fmt.Errorf("parse schedule service_date: %w", err)
+		}
+		schedule.StartTime, err = parseClockTime(startTime, date.Location())
+		if err != nil {
+			return nil, fmt.Errorf("parse schedule start_time: %w", err)
+		}
+		schedule.EndTime, err = parseClockTime(endTime, date.Location())
+		if err != nil {
+			return nil, fmt.Errorf("parse schedule end_time: %w", err)
+		}
+		schedules = append(schedules, schedule)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read service schedules: %w", err)
+	}
+	return schedules, nil
+}
+
 // MealRegistrationRepository is the SQLite implementation of the attendance repository.
 type MealRegistrationRepository struct{ db *sql.DB }
 

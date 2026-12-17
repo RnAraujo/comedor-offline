@@ -4,7 +4,9 @@ Aplicación local para apoyar el registro de atención del comedor universitario
 
 ## Estado
 
-Versión `0.6.0`: incorpora servicios de aplicación para buscar estudiantes y gestionar intentos de atención de beneficiarios y asistentes libres. Los servicios validan horario, modalidad activa, elegibilidad, modalidad libre y duplicados, y guardan el resultado de cada intento. La integración con la pantalla TUI y el flujo operativo completo corresponden a la siguiente etapa.
+Versión `0.8.0`: integra los reportes diarios en la pantalla TUI. F3 muestra totales, atenciones por servicio, modalidad y horario, además del detalle de asistentes libres.
+
+Para registrar atenciones, configure `institution.window` y cargue previamente en SQLite los estudiantes, modalidades y horarios del día. La aplicación crea la base de datos vacía; la importación y administración de esos datos aún no están incluidas.
 
 ## Requisitos
 
@@ -24,7 +26,7 @@ Se puede indicar otro archivo de configuración con `-config`:
 go run ./cmd/comedor -config ruta/config.json
 ```
 
-Las rutas relativas de `storage` se resuelven desde la carpeta del archivo de configuración. Al iniciar, la aplicación prepara las carpetas configuradas, escribe logs en formato JSON y crea `schema_version` junto con las tablas iniciales en SQLite. La pantalla principal muestra el servicio y ventanilla configurados y ofrece los atajos definidos en el documento técnico. En esta etapa, las acciones de registro, reportes y respaldo muestran su estado de implementación.
+Las rutas de almacenamiento relativas se resuelven desde la carpeta del archivo de configuración. Al iniciar, la aplicación prepara las carpetas configuradas, escribe logs en formato JSON y crea `schema_version` junto con las tablas iniciales en SQLite. La pantalla permite buscar y registrar estudiantes, registrar asistentes libres y consultar los reportes diarios con F3. La configuración avanzada y los respaldos siguen pendientes.
 
 ## Configuración
 
