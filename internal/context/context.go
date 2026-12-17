@@ -1,3 +1,12 @@
 package context
-import "edu.unap.comedor/internal/config"
-type ApplicationContext struct{Config *config.Config}
+
+import (
+	"log/slog"
+
+	"edu.unap.comedor/internal/config"
+)
+
+type ApplicationContext struct {
+	Config *config.Config
+	Logger *slog.Logger
+}

@@ -1,1 +1,19 @@
-{"application":{"name":"Comedor Offline","version":"0.1.0-alpha"}}
+{
+  "application": {
+    "name": "Comedor Offline",
+    "version": "0.1.0"
+  },
+  "storage": {
+    "database_path": "database/comedor.db",
+    "log_path": "logs/comedor.log",
+    "backup_path": "backups"
+  },
+  "institution": {
+    "university": "",
+    "window": ""
+  },
+  "interface": {
+    "language": "es",
+    "theme": "default"
+  }
+}
