@@ -304,6 +304,12 @@ func validateOperator(item entities.Operator) error {
 	if strings.TrimSpace(item.Name) == "" || strings.TrimSpace(item.WindowName) == "" {
 		return fmt.Errorf("operator requires name and window")
 	}
+	if strings.TrimSpace(item.Username) == "" {
+		return fmt.Errorf("operator requires an access username")
+	}
+	if item.Role != entities.RoleAdmin && item.Role != entities.RoleRegistrar {
+		return fmt.Errorf("operator role must be administrador or registrador")
+	}
 	return nil
 }
 

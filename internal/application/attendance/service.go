@@ -25,6 +25,8 @@ type Service struct {
 	schedules     repository.ServiceScheduleRepository
 	registrations repository.MealRegistrationRepository
 	attempts      repository.MealAttemptLogRepository
+	categories    repository.ProvisionalCategoryRepository
+	provisionals  repository.ProvisionalStudentRepository
 }
 
 // NewService creates the attendance application service.
@@ -34,8 +36,105 @@ func NewService(
 	schedules repository.ServiceScheduleRepository,
 	registrations repository.MealRegistrationRepository,
 	attempts repository.MealAttemptLogRepository,
+	categories repository.ProvisionalCategoryRepository,
+	provisionals repository.ProvisionalStudentRepository,
 ) *Service {
-	return &Service{students: students, modalities: modalities, schedules: schedules, registrations: registrations, attempts: attempts}
+	return &Service{students: students, modalities: modalities, schedules: schedules, registrations: registrations, attempts: attempts, categories: categories, provisionals: provisionals}
+}
+
+// ProvisionalSchedules returns enabled meal types for a date, ignoring their clock times.
+func (s *Service) ProvisionalSchedules(ctx context.Context, date time.Time) ([]entities.ServiceSchedule, error) {
+	schedules, err := s.schedules.FindByDate(ctx, date)
+	if err != nil {
+		return nil, fmt.Errorf("list provisional attendance schedules: %w", err)
+	}
+	available := make([]entities.ServiceSchedule, 0, len(schedules))
+	for _, schedule := range schedules {
+		if schedule.IsEnabled {
+			available = append(available, schedule)
+		}
+	}
+	return available, nil
+}
+
+// FindProvisional resolves a non-beneficiary within a selected category and service date.
+func (s *Service) FindProvisional(ctx context.Context, categoryID int64, identifier string, meal entities.MealType, date time.Time) (entities.ProvisionalStudent, error) {
+	category, err := s.categories.FindCategoryByID(ctx, categoryID)
+	if err != nil {
+		return entities.ProvisionalStudent{}, err
+	}
+	if !category.IsActive {
+		return entities.ProvisionalStudent{}, fmt.Errorf("la categoría provisional está inactiva")
+	}
+	return s.provisionals.FindProvisionalByCategoryIdentifier(ctx, categoryID, strings.TrimSpace(identifier), meal, date)
+}
+
+// RegisterProvisional records an eligible provisional attendee without checking schedule clock time.
+func (s *Service) RegisterProvisional(ctx context.Context, request ProvisionalRequest) (Result, error) {
+	request.Identifier = strings.TrimSpace(request.Identifier)
+	common := Request{Identifier: request.Identifier, Meal: request.Meal, At: request.At, WindowName: request.WindowName, OperatorID: request.OperatorID}
+	if request.CategoryID <= 0 || request.Identifier == "" {
+		return s.reject(ctx, common, nil, entities.AttemptError, "Seleccione categoría e ingrese DNI o código del comensal provisional.")
+	}
+	provisional, err := s.FindProvisional(ctx, request.CategoryID, request.Identifier, request.Meal, request.At)
+	if errors.Is(err, repository.ErrNotFound) {
+		return s.reject(ctx, common, nil, entities.AttemptNotFound, "No se encontró el comensal en la categoría seleccionada para esta fecha y servicio.")
+	}
+	if err != nil {
+		return s.fail(ctx, common, nil, fmt.Errorf("find provisional attendee: %w", err))
+	}
+	schedule, err := s.schedules.FindByDateAndMeal(ctx, request.At, request.Meal)
+	if errors.Is(err, repository.ErrNotFound) {
+		return s.reject(ctx, common, nil, entities.AttemptNoSchedule, "No hay programación para este servicio en la fecha actual.")
+	}
+	if err != nil {
+		return s.fail(ctx, common, nil, fmt.Errorf("find provisional service schedule: %w", err))
+	}
+	if !schedule.IsEnabled {
+		return s.reject(ctx, common, nil, entities.AttemptNoSchedule, "El servicio seleccionado no está habilitado para la fecha actual.")
+	}
+	previous, err := s.registrations.FindProvisionalAttendance(ctx, schedule.ID, provisional.ID)
+	if err == nil {
+		result, logErr := s.reject(ctx, common, nil, entities.AttemptAlreadyRegistered, "El comensal ya fue atendido en este servicio.")
+		result.Previous = &previous
+		return result, logErr
+	}
+	if !errors.Is(err, repository.ErrNotFound) {
+		return s.fail(ctx, common, nil, fmt.Errorf("check previous provisional attendance: %w", err))
+	}
+	provisionalID := provisional.ID
+	name := strings.TrimSpace(provisional.FirstName + " " + provisional.LastName)
+	if name == "" {
+		name = request.Identifier
+	}
+	registration, err := s.registrations.Create(ctx, entities.MealRegistration{
+		ScheduleID: schedule.ID, ProvisionalStudentID: &provisionalID, Type: entities.RegistrationFree,
+		FreeName: name, FreeIdentifier: request.Identifier, WindowName: request.WindowName,
+	})
+	if errors.Is(err, repository.ErrConflict) {
+		previous, lookupErr := s.registrations.FindProvisionalAttendance(ctx, schedule.ID, provisional.ID)
+		if lookupErr == nil {
+			result, logErr := s.reject(ctx, common, nil, entities.AttemptAlreadyRegistered, "El comensal ya fue atendido en este servicio.")
+			result.Previous = &previous
+			return result, logErr
+		}
+	}
+	if err != nil {
+		return s.fail(ctx, common, nil, fmt.Errorf("create provisional attendance: %w", err))
+	}
+	result, err := s.accept(ctx, common, nil, registration, entities.AttemptFreeOK, "Atención del comensal provisional registrada.")
+	result.Provisional = &provisional
+	return result, err
+}
+
+// ProvisionalRequest identifies an attendee and the configured meal type for a calendar date.
+type ProvisionalRequest struct {
+	CategoryID int64
+	Identifier string
+	Meal       entities.MealType
+	At         time.Time
+	WindowName string
+	OperatorID *int64
 }
 
 // CurrentSchedule returns the unique enabled meal schedule open at the given time.
@@ -87,6 +186,7 @@ type Result struct {
 	Modality     *entities.AccessModality
 	Registration *entities.MealRegistration
 	Previous     *entities.MealRegistration
+	Provisional  *entities.ProvisionalStudent
 }
 
 // RegisterStudent validates eligibility and records a beneficiary attendance.

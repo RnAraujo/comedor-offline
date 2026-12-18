@@ -42,7 +42,8 @@ func (a *Application) Run() error {
 	registrationRepo := sqliterepo.NewMealRegistrationRepository(a.Ctx.DB)
 	attemptRepo := sqliterepo.NewMealAttemptLogRepository(a.Ctx.DB)
 	reportsRepo := sqliterepo.NewReportsRepository(a.Ctx.DB)
-	attendanceService := attendance.NewService(studentRepo, modalityRepo, scheduleRepo, registrationRepo, attemptRepo)
+	attendanceService := attendance.NewService(studentRepo, modalityRepo, scheduleRepo, registrationRepo, attemptRepo,
+		sqliterepo.NewProvisionalCategoryRepository(a.Ctx.DB), sqliterepo.NewProvisionalStudentRepository(a.Ctx.DB))
 	reportsService := reports.NewService(reportsRepo)
 	program := tea.NewProgram(tui.New(cfg, attendanceService, reportsService, a.ManagementService), tea.WithAltScreen())
 	if _, err := program.Run(); err != nil {

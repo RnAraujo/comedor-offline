@@ -10,9 +10,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const latestSchemaVersion = 2
+const latestSchemaVersion = 4
 
-//go:embed schema.sql migration_2.sql
+//go:embed schema.sql migration_2.sql migration_3.sql migration_4.sql
 var schemaFiles embed.FS
 
 // Open opens the SQLite database, enables foreign keys, and applies migrations.
@@ -81,10 +81,10 @@ func migrate(ctx context.Context, db *sql.DB) error {
 				return fmt.Errorf("apply initial database schema: %w", err)
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE schema_version SET version = ? WHERE id = 1`, latestSchemaVersion); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE schema_version SET version = 2 WHERE id = 1`); err != nil {
 			return fmt.Errorf("record schema version: %w", err)
 		}
-		current = latestSchemaVersion
+		current = 2
 	}
 	if current < 2 {
 		migration, err := schemaFiles.ReadFile("migration_2.sql")
@@ -102,6 +102,42 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE schema_version SET version = 2 WHERE id = 1`); err != nil {
 			return fmt.Errorf("record schema version 2: %w", err)
+		}
+	}
+	if current < 3 {
+		migration, err := schemaFiles.ReadFile("migration_3.sql")
+		if err != nil {
+			return fmt.Errorf("read database migration 3: %w", err)
+		}
+		for _, statement := range strings.Split(string(migration), ";") {
+			statement = strings.TrimSpace(statement)
+			if statement == "" {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("apply database migration 3: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE schema_version SET version = 3 WHERE id = 1`); err != nil {
+			return fmt.Errorf("record schema version 3: %w", err)
+		}
+	}
+	if current < 4 {
+		migration, err := schemaFiles.ReadFile("migration_4.sql")
+		if err != nil {
+			return fmt.Errorf("read database migration 4: %w", err)
+		}
+		for _, statement := range strings.Split(string(migration), ";") {
+			statement = strings.TrimSpace(statement)
+			if statement == "" {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("apply database migration 4: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE schema_version SET version = 4 WHERE id = 1`); err != nil {
+			return fmt.Errorf("record schema version 4: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

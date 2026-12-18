@@ -3,6 +3,7 @@ package management
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -31,9 +32,10 @@ type ResourceInfo struct {
 
 // Record is a compact row for the maintenance list.
 type Record struct {
-	ID          int64
-	Title       string
-	Description string
+	ID           int64
+	Title        string
+	Description  string
+	GeneratedKey string
 }
 
 // Page contains one bounded list page and its total record count.
@@ -103,7 +105,7 @@ func (s *Service) ListResource(ctx context.Context, resource Resource) ([]Record
 		}
 		rows := make([]Record, 0, len(items))
 		for _, item := range items {
-			rows = append(rows, Record{ID: item.ID, Title: item.Name, Description: "Ventanilla " + item.WindowName})
+			rows = append(rows, Record{ID: item.ID, Title: item.Name, Description: item.Username + " · " + item.Role + " · Ventanilla " + item.WindowName})
 		}
 		return rows, nil
 	case ResourceProvisionalCategories:
@@ -168,6 +170,13 @@ func (s *Service) ListResourcePage(ctx context.Context, resource Resource, page,
 	if err != nil {
 		return Page{}, err
 	}
+	sort.SliceStable(items, func(i, j int) bool {
+		left, right := strings.ToLower(strings.TrimSpace(items[i].Title)), strings.ToLower(strings.TrimSpace(items[j].Title))
+		if left == right {
+			return items[i].ID < items[j].ID
+		}
+		return left < right
+	})
 	total := len(items)
 	last := 0
 	if total > 0 {
@@ -213,7 +222,7 @@ func (s *Service) FormFields(ctx context.Context, resource Resource, id int64) (
 		if err != nil {
 			return nil, err
 		}
-		return fields(map[string]string{"name": item.Name, "window_name": item.WindowName, "can_view_reports": strconv.FormatBool(item.CanViewReports), "active": strconv.FormatBool(item.Active)}, ResourceOperators), nil
+		return fields(map[string]string{"name": item.Name, "username": item.Username, "role": item.Role, "window_name": item.WindowName, "active": strconv.FormatBool(item.Active)}, ResourceOperators), nil
 	case ResourceProvisionalCategories:
 		item, err := s.categories.FindCategoryByID(ctx, id)
 		if err != nil {
@@ -333,15 +342,34 @@ func (s *Service) SaveResource(ctx context.Context, resource Resource, id int64,
 		}
 		return Record{ID: saved.ID, Title: string(saved.Meal) + " · " + saved.ServiceDate.Format("2006-01-02"), Description: saved.StartTime.Format("15:04") + "–" + saved.EndTime.Format("15:04")}, nil
 	case ResourceOperators:
-		canView, err := boolean("can_view_reports")
-		if err != nil {
-			return parseErr(err)
-		}
 		active, err := boolean("active")
 		if err != nil {
 			return parseErr(err)
 		}
-		item := entities.Operator{ID: id, Name: text("name"), WindowName: text("window_name"), CanViewReports: canView, Active: active}
+		role := text("role")
+		if role == "" {
+			role = entities.RoleRegistrar
+		}
+		key := text("access_key")
+		generatedKey := ""
+		var salt, hash []byte
+		if key != "" && len([]rune(key)) < 10 {
+			return parseErr(fmt.Errorf("access key must contain at least 10 characters"))
+		}
+		if id == 0 || key != "" {
+			if key == "" {
+				key, err = GenerateAccessKey()
+				if err != nil {
+					return parseErr(fmt.Errorf("generate access key: %w", err))
+				}
+				generatedKey = key
+			}
+			salt, hash, err = hashAccessKey(key)
+			if err != nil {
+				return parseErr(err)
+			}
+		}
+		item := entities.Operator{ID: id, Name: text("name"), WindowName: text("window_name"), CanViewReports: role == entities.RoleAdmin, Active: active, Username: text("username"), Role: role, CredentialSalt: salt, CredentialHash: hash}
 		var saved entities.Operator
 		if id == 0 {
 			saved, err = s.CreateOperator(ctx, item)
@@ -351,7 +379,7 @@ func (s *Service) SaveResource(ctx context.Context, resource Resource, id int64,
 		if err != nil {
 			return parseErr(err)
 		}
-		return Record{ID: saved.ID, Title: saved.Name, Description: "Ventanilla " + saved.WindowName}, nil
+		return Record{ID: saved.ID, Title: saved.Name, Description: "Ventanilla " + saved.WindowName, GeneratedKey: generatedKey}, nil
 	case ResourceProvisionalCategories:
 		active, err := boolean("is_active")
 		if err != nil {
@@ -433,7 +461,7 @@ func blankFields(resource Resource) []Field {
 	case ResourceSchedules:
 		return fields(map[string]string{"service_date": time.Now().Format("2006-01-02"), "meal": "lunch", "start_time": "12:00", "end_time": "13:00", "is_enabled": "true", "free_mode_enabled": "false"}, resource)
 	case ResourceOperators:
-		return fields(map[string]string{"can_view_reports": "true", "active": "true"}, resource)
+		return fields(map[string]string{"role": entities.RoleRegistrar, "active": "true"}, resource)
 	case ResourceProvisionalCategories:
 		return fields(map[string]string{"is_active": "true"}, resource)
 	case ResourceProvisionalStudents:
@@ -448,7 +476,7 @@ func fields(values map[string]string, resource Resource) []Field {
 		ResourceStudents:              {{"student_code", "Código universitario"}, {"dni", "DNI (8 dígitos)"}, {"first_name", "Nombres"}, {"last_name", "Apellidos"}, {"professional_school", "Escuela profesional"}, {"academic_program", "Programa académico"}, {"faculty", "Facultad"}, {"access_modality_id", "ID de modalidad"}, {"is_beneficiary", "Es beneficiario (true/false)"}, {"eligible_breakfast", "Elegible desayuno (true/false)"}, {"eligible_lunch", "Elegible almuerzo (true/false)"}, {"eligible_dinner", "Elegible cena (true/false)"}, {"annotations", "Observaciones"}},
 		ResourceModalities:            {{"alias", "Alias"}, {"name", "Nombre"}, {"description", "Descripción"}, {"is_active", "Activa (true/false)"}},
 		ResourceSchedules:             {{"service_date", "Fecha (AAAA-MM-DD)"}, {"meal", "Servicio (breakfast/lunch/dinner)"}, {"start_time", "Hora inicio (HH:MM)"}, {"end_time", "Hora fin (HH:MM)"}, {"is_enabled", "Habilitado (true/false)"}, {"free_mode_enabled", "Registro libre (true/false)"}},
-		ResourceOperators:             {{"name", "Nombre"}, {"window_name", "Ventanilla"}, {"can_view_reports", "Puede ver reportes (true/false)"}, {"active", "Activo (true/false)"}},
+		ResourceOperators:             {{"name", "Nombre"}, {"username", "Usuario de acceso"}, {"role", "Rol (administrador/registrador)"}, {"window_name", "Ventanilla"}, {"access_key", "Nueva clave (vacío = generar)"}, {"active", "Activo (true/false)"}},
 		ResourceProvisionalCategories: {{"code", "Código"}, {"name", "Nombre"}, {"description", "Descripción"}, {"is_active", "Activa (true/false)"}},
 		ResourceProvisionalStudents:   {{"dni", "DNI (opcional, 8 dígitos)"}, {"student_code", "Código (opcional)"}, {"first_name", "Nombres"}, {"last_name", "Apellidos"}, {"category_id", "ID de categoría"}, {"meal", "Servicio opcional (breakfast/lunch/dinner)"}, {"registration_date", "Fecha opcional (AAAA-MM-DD)"}, {"notes", "Observaciones (máx. 1000 caracteres)"}},
 	}

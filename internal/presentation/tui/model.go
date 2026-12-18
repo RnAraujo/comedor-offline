@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -30,9 +31,32 @@ type attendanceMsg struct {
 	err    error
 }
 
+type provisionalChoicesMsg struct {
+	categories []entities.ProvisionalCategory
+	schedules  []entities.ServiceSchedule
+	err        error
+}
+
+type provisionalLookupMsg struct {
+	student entities.ProvisionalStudent
+	err     error
+}
+
 type reportsMsg struct {
 	summary reports.Summary
 	err     error
+}
+
+type authStateMsg struct {
+	needsBootstrap bool
+	accessKey      string
+	username       string
+	err            error
+}
+
+type loginMsg struct {
+	operator entities.Operator
+	err      error
 }
 
 type adminListMsg struct {
@@ -63,59 +87,79 @@ const (
 )
 
 type Model struct {
-	config          *config.Config
-	attendance      *attendance.Service
-	management      *management.Service
-	reports         *reports.Service
-	search          []rune
-	freeName        []rune
-	freeID          []rune
-	freeMode        bool
-	freeIDFocus     bool
-	keys            keyMap
-	now             time.Time
-	width           int
-	height          int
-	status          string
-	active          *entities.ServiceSchedule
-	lastResult      *attendance.Result
-	reportMode      bool
-	reportData      *reports.Summary
-	reportError     string
-	reportBusy      bool
-	reportOffset    int
-	adminMode       bool
-	adminPage       string
-	adminResource   management.Resource
-	adminIndex      int
-	adminRecords    []management.Record
-	adminPageNumber int
-	adminPageSize   int
-	adminTotal      int
-	adminFields     []management.Field
-	adminField      int
-	adminID         int64
-	adminBusy       bool
-	adminStatus     string
-	busy            bool
-	quitting        bool
+	config            *config.Config
+	attendance        *attendance.Service
+	management        *management.Service
+	reports           *reports.Service
+	search            []rune
+	freeID            []rune
+	freeMode          bool
+	freeBusy          bool
+	freeFocus         int
+	freeCategoryIndex int
+	freeMealIndex     int
+	freeCategories    []entities.ProvisionalCategory
+	freeSchedules     []entities.ServiceSchedule
+	freeStudent       *entities.ProvisionalStudent
+	freeLookupBusy    bool
+	keys              keyMap
+	now               time.Time
+	width             int
+	height            int
+	status            string
+	loginMode         bool
+	loginUser         []rune
+	loginKey          []rune
+	loginKeyFocus     bool
+	loginError        string
+	bootstrapKey      string
+	bootstrapUsername string
+	operator          *entities.Operator
+	active            *entities.ServiceSchedule
+	lastResult        *attendance.Result
+	reportMode        bool
+	currentReportMode bool
+	reportData        *reports.Summary
+	reportError       string
+	reportBusy        bool
+	reportOffset      int
+	adminMode         bool
+	adminPage         string
+	adminResource     management.Resource
+	adminIndex        int
+	adminRecords      []management.Record
+	adminPageNumber   int
+	adminPageSize     int
+	adminTotal        int
+	adminFields       []management.Field
+	adminField        int
+	adminID           int64
+	adminBusy         bool
+	adminStatus       string
+	busy              bool
+	quitting          bool
 }
 
 type keyMap struct {
-	exit, search, free, reports, settings, backup key.Binding
+	exit, search, free, reports, settings, backup, currentReport key.Binding
 }
 
 var (
-	titleStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F4F4F5")).Background(lipgloss.Color("#166534")).Padding(0, 2)
-	labelStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#166534"))
-	mutedStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#71717A"))
-	boxStyle      = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#A1A1AA")).Padding(1, 2)
-	statusStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#854D0E")).Background(lipgloss.Color("#FEF9C3")).Padding(0, 1)
-	successStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#166534")).Padding(0, 1)
-	dangerStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#B91C1C")).Padding(0, 1)
-	warningStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#7C2D12")).Background(lipgloss.Color("#FED7AA")).Padding(0, 1)
-	enabledStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("#15803D")).Bold(true)
-	disabledStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#B91C1C")).Bold(true)
+	titleStyle      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F4F4F5")).Background(lipgloss.Color("#14532D")).Padding(0, 2)
+	labelStyle      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#15803D"))
+	mutedStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("#71717A"))
+	boxStyle        = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#4D7C5A")).Padding(1, 2)
+	sectionStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#166534"))
+	inputStyle      = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#86A98D")).Padding(0, 1)
+	focusInputStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("#16A34A")).Padding(0, 1)
+	keyStyle        = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#166534")).Background(lipgloss.Color("#DCFCE7")).Padding(0, 1)
+	selectedStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#14532D")).Background(lipgloss.Color("#DCFCE7"))
+	statusStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("#854D0E")).Background(lipgloss.Color("#FEF9C3")).Padding(0, 1)
+	successStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#166534")).Padding(0, 1)
+	dangerStyle     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#B91C1C")).Padding(0, 1)
+	warningStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#7C2D12")).Background(lipgloss.Color("#FED7AA")).Padding(0, 1)
+	enabledStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#15803D")).Bold(true)
+	disabledStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#B91C1C")).Bold(true)
 )
 
 // New creates the main screen model.
@@ -128,19 +172,79 @@ func New(cfg *config.Config, service *attendance.Service, reportService *reports
 		reports:    reportService,
 		now:        now,
 		keys: keyMap{
-			exit:     key.NewBinding(key.WithKeys("esc", "ctrl+c")),
-			search:   key.NewBinding(key.WithKeys("f1")),
-			free:     key.NewBinding(key.WithKeys("f2")),
-			reports:  key.NewBinding(key.WithKeys("f3")),
-			settings: key.NewBinding(key.WithKeys("f4")),
-			backup:   key.NewBinding(key.WithKeys("f5")),
+			exit:          key.NewBinding(key.WithKeys("esc", "ctrl+c")),
+			search:        key.NewBinding(key.WithKeys("f1")),
+			free:          key.NewBinding(key.WithKeys("f2")),
+			reports:       key.NewBinding(key.WithKeys("f3")),
+			settings:      key.NewBinding(key.WithKeys("f4")),
+			backup:        key.NewBinding(key.WithKeys("f5")),
+			currentReport: key.NewBinding(key.WithKeys("f6")),
 		},
-		status: "Sistema listo. Busca por DNI o código y presiona ENTER para registrar.",
+		status:    "Sistema listo. Busca por DNI o código y presiona ENTER para registrar.",
+		loginMode: true,
 	}
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(tick(), loadSchedule(m.attendance, m.now), loadReports(m.reports, m.now))
+	return tea.Batch(tick(), loadSchedule(m.attendance, m.now), loadReports(m.reports, m.now), initializeAuth(m.management))
+}
+
+func initializeAuth(service *management.Service) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		operators, err := service.ListOperators(ctx)
+		if err != nil {
+			return authStateMsg{err: err}
+		}
+		for _, operator := range operators {
+			if operator.Role == entities.RoleAdmin && operator.Active && operator.Username != "" && len(operator.CredentialHash) > 0 {
+				return authStateMsg{}
+			}
+		}
+		adminUsername := "admin"
+		for suffix := 2; ; suffix++ {
+			occupied := false
+			for _, operator := range operators {
+				if strings.EqualFold(operator.Username, adminUsername) {
+					occupied = true
+					break
+				}
+			}
+			if !occupied {
+				break
+			}
+			adminUsername = fmt.Sprintf("admin-inicial%d", suffix)
+		}
+		adminWindow := "Administración"
+		for suffix := 2; ; suffix++ {
+			occupied := false
+			for _, operator := range operators {
+				if strings.EqualFold(operator.WindowName, adminWindow) {
+					occupied = true
+					break
+				}
+			}
+			if !occupied {
+				break
+			}
+			adminWindow = fmt.Sprintf("Administración %d", suffix)
+		}
+		record, err := service.SaveResource(ctx, management.ResourceOperators, 0, map[string]string{
+			"name": "Administrador", "username": adminUsername, "role": entities.RoleAdmin,
+			"window_name": adminWindow, "active": "true",
+		})
+		return authStateMsg{needsBootstrap: err == nil, accessKey: record.GeneratedKey, username: adminUsername, err: err}
+	}
+}
+
+func authenticate(service *management.Service, username, accessKey string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		operator, err := service.AuthenticateOperator(ctx, username, accessKey)
+		return loginMsg{operator: operator, err: err}
+	}
 }
 
 func tick() tea.Cmd {
@@ -165,11 +269,33 @@ func registerStudent(service *attendance.Service, request attendance.Request) te
 	}
 }
 
-func registerFree(service *attendance.Service, request attendance.FreeRequest) tea.Cmd {
+func loadProvisionalChoices(managementService *management.Service, attendanceService *attendance.Service, date time.Time) tea.Cmd {
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		result, err := service.RegisterFree(ctx, request)
+		categories, err := managementService.ListCategories(ctx)
+		if err != nil {
+			return provisionalChoicesMsg{err: err}
+		}
+		schedules, err := attendanceService.ProvisionalSchedules(ctx, date)
+		return provisionalChoicesMsg{categories: categories, schedules: schedules, err: err}
+	}
+}
+
+func lookupProvisional(service *attendance.Service, categoryID int64, identifier string, meal entities.MealType, date time.Time) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		student, err := service.FindProvisional(ctx, categoryID, identifier, meal, date)
+		return provisionalLookupMsg{student: student, err: err}
+	}
+}
+
+func registerProvisional(service *attendance.Service, request attendance.ProvisionalRequest) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		result, err := service.RegisterProvisional(ctx, request)
 		return attendanceMsg{result: result, err: err}
 	}
 }
@@ -252,6 +378,60 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.active = nil
 			m.status = "No se pudo cargar el horario: " + msg.err.Error()
 		}
+	case provisionalChoicesMsg:
+		m.freeBusy = false
+		if msg.err != nil {
+			m.status = "No se pudieron cargar categorías y servicios: " + msg.err.Error()
+			break
+		}
+		m.freeCategories = m.freeCategories[:0]
+		for _, category := range msg.categories {
+			if category.IsActive {
+				m.freeCategories = append(m.freeCategories, category)
+			}
+		}
+		sort.SliceStable(m.freeCategories, func(i, j int) bool {
+			return strings.ToLower(m.freeCategories[i].Name) < strings.ToLower(m.freeCategories[j].Name)
+		})
+		m.freeSchedules = msg.schedules
+		m.freeCategoryIndex, m.freeMealIndex = 0, 0
+		if len(m.freeCategories) == 0 {
+			m.status = "No hay categorías provisionales activas."
+		} else if len(m.freeSchedules) == 0 {
+			m.status = "No hay servicios habilitados para la fecha de hoy."
+		} else {
+			m.status = "Seleccione categoría y servicio; luego busque por DNI o código."
+		}
+	case provisionalLookupMsg:
+		m.freeLookupBusy = false
+		if msg.err != nil {
+			m.freeStudent = nil
+			m.status = "No se encontró un comensal para esa categoría, fecha y servicio."
+		} else {
+			m.freeStudent = &msg.student
+			m.status = "Comensal encontrado. Presione ENTER para confirmar la atención."
+		}
+	case authStateMsg:
+		m.loginMode = true
+		if msg.err != nil {
+			m.loginError = "No se pudo preparar el acceso: " + msg.err.Error()
+		} else if msg.needsBootstrap {
+			m.bootstrapKey = msg.accessKey
+			m.bootstrapUsername = msg.username
+			m.loginUser = []rune(msg.username)
+		}
+	case loginMsg:
+		if msg.err != nil {
+			m.loginError = "Usuario o clave incorrectos."
+		} else {
+			m.operator = &msg.operator
+			m.loginMode = false
+			m.loginKey = nil
+			m.loginError = ""
+			m.bootstrapKey = ""
+			m.bootstrapUsername = ""
+			m.status = "Sesión iniciada: " + msg.operator.Name + " · " + msg.operator.Role
+		}
 	case attendanceMsg:
 		m.busy = false
 		m.lastResult = &msg.result
@@ -261,10 +441,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = msg.result.Detail
 			if msg.result.Status == entities.AttemptBeneficiaryOK || msg.result.Status == entities.AttemptFreeOK {
 				m.search = nil
-				m.freeName = nil
 				m.freeID = nil
 				m.freeMode = false
-				m.freeIDFocus = false
+				m.freeFocus = 0
+				m.freeStudent = nil
+				m.freeCategories = nil
+				m.freeSchedules = nil
 				m.reportMode = false
 				m.adminMode = false
 				return m, loadReports(m.reports, m.now)
@@ -313,6 +495,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.adminStatus = "No se guardó: " + msg.err.Error()
 		} else {
 			m.adminStatus = fmt.Sprintf("Registro guardado (ID %d).", msg.record.ID)
+			if msg.record.GeneratedKey != "" {
+				m.adminStatus = "Clave generada (copiar ahora): " + msg.record.GeneratedKey
+			}
 			m.adminPage = adminListPage
 			m.adminIndex = 0
 			m.adminPageNumber = 0
@@ -337,6 +522,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.loginMode {
+		return m.updateLoginKey(msg)
+	}
 	if key.Matches(msg, m.keys.exit) {
 		if msg.String() == "ctrl+c" {
 			m.quitting = true
@@ -349,10 +537,15 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.reportMode = false
 			return m, nil
 		}
+		if m.currentReportMode {
+			m.currentReportMode = false
+			return m, nil
+		}
 		if m.freeMode {
 			m.freeMode = false
-			m.freeName, m.freeID = nil, nil
-			m.status = "Registro libre cancelado."
+			m.freeID = nil
+			m.freeStudent = nil
+			m.status = "Atención provisional cancelada."
 			return m, nil
 		}
 		m.quitting = true
@@ -362,6 +555,12 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.updateAdminKey(msg)
 	}
 	if m.busy {
+		return m, nil
+	}
+	if m.freeMode && (m.freeBusy || m.freeLookupBusy) {
+		return m, nil
+	}
+	if m.currentReportMode {
 		return m, nil
 	}
 	if m.reportMode {
@@ -399,22 +598,41 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.status = "Configure la ventanilla en config.json antes de registrar atenciones."
 			return m, nil
 		}
-		if m.active == nil {
-			m.status = "No hay un servicio activo para registrar la atención libre."
+		m.freeMode = true
+		m.freeFocus = 0
+		m.freeID = nil
+		m.freeStudent = nil
+		m.freeBusy = true
+		m.freeCategories, m.freeSchedules = nil, nil
+		m.status = "Cargando categorías provisionales y servicios habilitados..."
+		return m, loadProvisionalChoices(m.management, m.attendance, m.now)
+	case key.Matches(msg, m.keys.reports):
+		if m.operator != nil && !m.operator.CanViewReports {
+			m.status = "Su rol no tiene permiso para consultar reportes."
 			return m, nil
 		}
-		m.freeMode = true
-		m.freeIDFocus = false
-		m.freeName, m.freeID = nil, nil
-		m.status = "Completa el nombre; TAB cambia al identificador opcional y ENTER registra."
-		return m, nil
-	case key.Matches(msg, m.keys.reports):
 		m.reportMode = true
 		m.reportBusy = true
 		m.reportOffset = 0
 		m.reportError = ""
 		return m, loadReports(m.reports, m.now)
+	case key.Matches(msg, m.keys.currentReport):
+		if m.operator != nil && !m.operator.CanViewReports {
+			m.status = "Su rol no tiene permiso para consultar reportes."
+			return m, nil
+		}
+		m.currentReportMode = true
+		m.reportError = ""
+		if m.reportData == nil {
+			m.reportBusy = true
+			return m, loadReports(m.reports, m.now)
+		}
+		return m, nil
 	case key.Matches(msg, m.keys.settings):
+		if m.operator != nil && m.operator.Role != entities.RoleAdmin {
+			m.status = "Solo el administrador puede acceder a la administración."
+			return m, nil
+		}
 		m.adminMode = true
 		m.adminPage = adminResourcesPage
 		m.adminIndex = 0
@@ -428,15 +646,30 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "tab":
 		if m.freeMode {
-			m.freeIDFocus = !m.freeIDFocus
+			m.freeFocus = (m.freeFocus + 1) % 3
+			m.status = []string{"Seleccione una categoría provisional.", "Seleccione el servicio habilitado.", "Ingrese el DNI o código para buscar."}[m.freeFocus]
 		}
 		return m, nil
+	case "up", "down":
+		if m.freeMode {
+			delta := 1
+			if msg.String() == "up" {
+				delta = -1
+			}
+			if m.freeFocus == 0 && len(m.freeCategories) > 0 {
+				m.freeCategoryIndex = (m.freeCategoryIndex + delta + len(m.freeCategories)) % len(m.freeCategories)
+				m.freeStudent = nil
+			} else if m.freeFocus == 1 && len(m.freeSchedules) > 0 {
+				m.freeMealIndex = (m.freeMealIndex + delta + len(m.freeSchedules)) % len(m.freeSchedules)
+				m.freeStudent = nil
+			}
+			return m, nil
+		}
 	case "backspace", "ctrl+h":
 		if m.freeMode {
-			if m.freeIDFocus && len(m.freeID) > 0 {
+			if m.freeFocus == 2 && len(m.freeID) > 0 {
 				m.freeID = m.freeID[:len(m.freeID)-1]
-			} else if !m.freeIDFocus && len(m.freeName) > 0 {
-				m.freeName = m.freeName[:len(m.freeName)-1]
+				m.freeStudent = nil
 			}
 		} else if len(m.search) > 0 {
 			m.search = m.search[:len(m.search)-1]
@@ -447,18 +680,40 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.status = "Configure la ventanilla en config.json antes de registrar atenciones."
 			return m, nil
 		}
+		if m.freeMode {
+			if len(m.freeCategories) == 0 || len(m.freeSchedules) == 0 {
+				m.status = "Se requiere al menos una categoría y un servicio habilitado en la fecha de hoy."
+				return m, nil
+			}
+			if m.freeFocus < 2 {
+				m.freeFocus++
+				m.status = []string{"Seleccione una categoría provisional.", "Seleccione el servicio habilitado.", "Ingrese el DNI o código para buscar."}[m.freeFocus]
+				return m, nil
+			}
+			if m.freeStudent != nil {
+				m.busy = true
+				m.status = "Registrando atención provisional..."
+				return m, registerProvisional(m.attendance, attendance.ProvisionalRequest{
+					CategoryID: m.freeCategories[m.freeCategoryIndex].ID, Identifier: string(m.freeID),
+					Meal: m.freeSchedules[m.freeMealIndex].Meal, At: m.now,
+					WindowName: m.config.Institution.Window, OperatorID: m.operatorID(),
+				})
+			}
+			if strings.TrimSpace(string(m.freeID)) == "" {
+				m.status = "Ingrese el DNI o código del comensal provisional."
+				return m, nil
+			}
+			m.freeLookupBusy = true
+			m.status = "Buscando en la categoría seleccionada..."
+			return m, lookupProvisional(m.attendance, m.freeCategories[m.freeCategoryIndex].ID,
+				string(m.freeID), m.freeSchedules[m.freeMealIndex].Meal, m.now)
+		}
 		if m.active == nil {
 			m.status = "No hay un horario activo. Configure los horarios del día para registrar atenciones."
 			return m, nil
 		}
 		m.busy = true
 		m.status = "Registrando atención..."
-		if m.freeMode {
-			return m, registerFree(m.attendance, attendance.FreeRequest{
-				Name: string(m.freeName), Identifier: string(m.freeID), Meal: m.active.Meal,
-				At: m.now, WindowName: m.config.Institution.Window,
-			})
-		}
 		if strings.TrimSpace(string(m.search)) == "" {
 			m.busy = false
 			m.status = "Ingresa un DNI o código universitario para buscar."
@@ -466,15 +721,14 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, registerStudent(m.attendance, attendance.Request{
 			Identifier: string(m.search), Meal: m.active.Meal, At: m.now,
-			WindowName: m.config.Institution.Window,
+			WindowName: m.config.Institution.Window, OperatorID: m.operatorID(),
 		})
 	default:
 		if msg.Type == tea.KeyRunes {
 			if m.freeMode {
-				if m.freeIDFocus && len(m.freeID)+len(msg.Runes) <= 30 {
+				if m.freeFocus == 2 && len(m.freeID)+len(msg.Runes) <= 30 {
 					m.freeID = append(m.freeID, filteredRunes(msg.Runes)...)
-				} else if !m.freeIDFocus && len(m.freeName)+len(msg.Runes) <= 100 {
-					m.freeName = append(m.freeName, filteredRunes(msg.Runes)...)
+					m.freeStudent = nil
 				}
 			} else if len(m.search)+len(msg.Runes) <= 30 {
 				m.search = append(m.search, filteredRunes(msg.Runes)...)
@@ -491,7 +745,7 @@ func (m Model) updateAdminKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	keyName := strings.ToLower(msg.String())
 	switch m.adminPage {
 	case adminResourcesPage:
-		resources := management.Resources()
+		resources := sortedResources()
 		switch keyName {
 		case "esc":
 			m.adminMode = false
@@ -627,6 +881,68 @@ func (m Model) updateAdminKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m Model) updateLoginKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+c":
+		m.quitting = true
+		return m, tea.Quit
+	case "esc":
+		m.quitting = true
+		return m, tea.Quit
+	case "tab":
+		m.loginKeyFocus = !m.loginKeyFocus
+	case "backspace", "ctrl+h":
+		if m.loginKeyFocus && len(m.loginKey) > 0 {
+			m.loginKey = m.loginKey[:len(m.loginKey)-1]
+		} else if !m.loginKeyFocus && len(m.loginUser) > 0 {
+			m.loginUser = m.loginUser[:len(m.loginUser)-1]
+		}
+	case "enter":
+		if !m.loginKeyFocus {
+			m.loginKeyFocus = true
+			return m, nil
+		}
+		if strings.TrimSpace(string(m.loginUser)) == "" || len(m.loginKey) == 0 {
+			m.loginError = "Ingrese el usuario y la clave de acceso."
+			return m, nil
+		}
+		return m, authenticate(m.management, string(m.loginUser), string(m.loginKey))
+	default:
+		if msg.Type == tea.KeyRunes {
+			if m.loginKeyFocus && len(m.loginKey)+len(msg.Runes) <= 64 {
+				m.loginKey = append(m.loginKey, filteredRunes(msg.Runes)...)
+			} else if !m.loginKeyFocus && len(m.loginUser)+len(msg.Runes) <= 40 {
+				m.loginUser = append(m.loginUser, filteredRunes(msg.Runes)...)
+			}
+		}
+	}
+	return m, nil
+}
+
+func (m Model) operatorID() *int64 {
+	if m.operator == nil {
+		return nil
+	}
+	id := m.operator.ID
+	return &id
+}
+
+func (m Model) systemHeader() string {
+	width := m.width - 6
+	if width < 1 {
+		width = 66
+	}
+	name := truncateDisplayWidth(m.config.Application.Name, max(1, width-4))
+	title := titleStyle.Render(name)
+	meta := fmt.Sprintf("%s  %s   %s  %s", labelStyle.Render("FECHA"), m.now.Format("2006-01-02"), labelStyle.Render("HORA"), m.now.Format("15:04:05"))
+	metaWidth := width - lipgloss.Width(title) - 1
+	if m.width > 0 && m.width < 80 || metaWidth < lipgloss.Width(meta) {
+		return lipgloss.JoinVertical(lipgloss.Left, title, lipgloss.NewStyle().Width(width).MaxWidth(width).Render(meta))
+	}
+	meta = lipgloss.NewStyle().Width(metaWidth).MaxWidth(metaWidth).Align(lipgloss.Right).Render(meta)
+	return lipgloss.JoinHorizontal(lipgloss.Top, title, meta)
+}
+
 func (m *Model) deleteAdminRune() {
 	if m.adminField >= 0 && m.adminField < len(m.adminFields) && len(m.adminFields[m.adminField].Value) > 0 {
 		value := []rune(m.adminFields[m.adminField].Value)
@@ -638,68 +954,31 @@ func (m Model) View() string {
 	if m.quitting {
 		return ""
 	}
+	if m.loginMode {
+		return m.loginView()
+	}
 	if m.adminMode {
 		return m.adminView()
+	}
+	if m.currentReportMode {
+		return m.currentServiceReportView()
 	}
 	if m.reportMode {
 		return m.reportView()
 	}
 
-	header := titleStyle.Render(m.config.Application.Name)
-	meta := fmt.Sprintf("%s   %s\n%s   %s", labelStyle.Render("Fecha"), m.now.Format("2006-01-02"), labelStyle.Render("Hora"), m.now.Format("15:04:05"))
-	if m.width > 4 {
-		metaWidth := m.width - 8
-		if metaWidth < 1 {
-			metaWidth = 1
-		}
-		meta = lipgloss.NewStyle().Width(metaWidth).MaxWidth(metaWidth).Align(lipgloss.Right).Render(meta)
-	}
-	serviceName := "No hay servicio activo"
+	headerRow := m.systemHeader()
+	serviceName := "SIN SERVICIO ACTIVO"
+	serviceStyle := dangerStyle
 	if m.active != nil {
-		serviceName = mealName(m.active.Meal)
+		serviceName = strings.ToUpper(mealName(m.active.Meal))
+		serviceStyle = successStyle
 	}
 	window := m.config.Institution.Window
 	if window == "" {
 		window = "No configurada"
 	}
 
-	headerRow := lipgloss.JoinHorizontal(lipgloss.Top, header, meta)
-	if m.width > 0 && m.width < 72 {
-		headerRow = lipgloss.JoinVertical(lipgloss.Left, header, meta)
-	}
-	content := []string{
-		headerRow,
-		"",
-		fmt.Sprintf("%s  %s", labelStyle.Render("Servicio"), serviceName),
-		fmt.Sprintf("%s  %s", labelStyle.Render("Ventanilla"), window),
-		"",
-	}
-	if m.freeMode {
-		content = append(content,
-			labelStyle.Render("Registro libre"),
-			fmt.Sprintf("Nombre: %s", textInput(m.freeName, !m.freeIDFocus)),
-			fmt.Sprintf("DNI/Código (opcional): %s", textInput(m.freeID, m.freeIDFocus)),
-			"",
-		)
-	} else {
-		content = append(content,
-			labelStyle.Render("Buscar y registrar estudiante"),
-			textInput(m.search, false),
-			"",
-		)
-	}
-	content = append(content, labelStyle.Render("Información del estudiante"))
-	content = append(content, m.studentDetails()...)
-	content = append(content, "", labelStyle.Render("Estado"), m.statusView(), "")
-	content = append(content, labelStyle.Render("Estadísticas del día"))
-	if m.reportData != nil {
-		content = append(content, mutedStyle.Render(fmt.Sprintf("Atenciones: %d  Beneficiarios: %d  Libres: %d", m.reportData.Daily.Total, m.reportData.Daily.BeneficiaryCount, m.reportData.Daily.FreeCount)))
-	} else {
-		content = append(content, mutedStyle.Render("Sin datos disponibles"))
-	}
-	content = append(content, "", mutedStyle.Render("F1 Buscar/Registrar   F2 Libre   F3 Reportes   F4 Administración   F5 Respaldo   ESC Salir"))
-
-	body := lipgloss.JoinVertical(lipgloss.Left, content...)
 	width := 66
 	if m.width > 0 {
 		width = m.width - 6
@@ -707,23 +986,255 @@ func (m Model) View() string {
 			width = 1
 		}
 	}
-	body = lipgloss.NewStyle().Width(width).MaxWidth(width).Render(body)
-	return boxStyle.Render(body)
+	content := []string{headerRow, "", fmt.Sprintf("%s  %s   %s  %s", serviceStyle.Render(serviceName), mutedStyle.Render("VENTANILLA"), window, mutedStyle.Render("· "+spanishWeekday(m.now))), ""}
+	if m.freeMode {
+		content = append(content,
+			sectionStyle.Render("ATENCIÓN A COMENSAL PROVISIONAL"),
+			mutedStyle.Render("Busque a una persona no beneficiaria dentro del padrón provisional."),
+			"",
+		)
+		category := "Cargando categorías..."
+		if !m.freeBusy {
+			category = "Sin categorías activas"
+			if len(m.freeCategories) > 0 {
+				item := m.freeCategories[m.freeCategoryIndex]
+				category = selectedStyle.Render(item.Name) + mutedStyle.Render(fmt.Sprintf("  (%d de %d)", m.freeCategoryIndex+1, len(m.freeCategories)))
+			}
+		}
+		meal := "Sin servicios habilitados"
+		if len(m.freeSchedules) > 0 {
+			item := m.freeSchedules[m.freeMealIndex]
+			meal = selectedStyle.Render(mealName(item.Meal)) + mutedStyle.Render(" · habilitado para "+item.ServiceDate.Format("02-01-2006"))
+		}
+		content = append(content,
+			fieldLine("Categoría provisional", category),
+			fieldLine("Servicio", meal),
+			mutedStyle.Render("La programación valida la fecha y el servicio; no restringe por hora."),
+			"",
+			freeInputLine("Buscar DNI o código", m.freeID, "Escriba el identificador", m.freeFocus == 2, width),
+		)
+		if m.freeLookupBusy {
+			content = append(content, mutedStyle.Render("Buscando comensal..."))
+		} else if m.freeStudent != nil {
+			name := strings.TrimSpace(m.freeStudent.FirstName + " " + m.freeStudent.LastName)
+			if name == "" {
+				name = nonEmptyValue(m.freeStudent.DNI, m.freeStudent.StudentCode)
+			}
+			content = append(content, "", sectionStyle.Render("COMENSAL ENCONTRADO"),
+				fieldLine("Nombre", name), fieldLine("DNI", nonEmptyValue(m.freeStudent.DNI, "No registrado")),
+				fieldLine("Código", nonEmptyValue(m.freeStudent.StudentCode, "No registrado")),
+				warningStyle.Render("Presione ENTER nuevamente para registrar la atención."))
+		}
+		content = append(content, mutedStyle.Render("↑/↓ elegir categoría o servicio · TAB cambiar campo · ENTER buscar / confirmar"), "")
+	} else {
+		content = append(content,
+			sectionStyle.Render("BUSCAR Y REGISTRAR ESTUDIANTE"),
+			inputStyle.Render(textInput(m.search, true)),
+			"",
+		)
+	}
+	if !m.freeMode {
+		content = append(content, sectionStyle.Render("FICHA DEL ESTUDIANTE"))
+		content = append(content, m.studentDetails()...)
+	}
+	content = append(content, "")
+	content = append(content, sectionStyle.Render("HOY"))
+	if m.reportData != nil {
+		content = append(content, fmt.Sprintf("%s  %s   %s  %s   %s  %s", keyStyle.Render("ATENCIONES"), m.reportData.Daily.Total, keyStyle.Render("BENEFICIARIOS"), m.reportData.Daily.BeneficiaryCount, keyStyle.Render("LIBRES"), m.reportData.Daily.FreeCount))
+	} else {
+		content = append(content, mutedStyle.Render("Sin datos disponibles"))
+	}
+	actions := []string{}
+	if m.freeMode {
+		actions = append(actions, keyStyle.Render("F1 Buscar"), keyStyle.Render("ESC Cancelar"))
+	} else {
+		actions = append(actions, keyStyle.Render("F1 Buscar"), keyStyle.Render("F2 Provisional"))
+		if m.operator != nil && m.operator.CanViewReports {
+			actions = append(actions, keyStyle.Render("F3 Reportes"), keyStyle.Render("F6 Resumen"))
+		}
+		if m.operator != nil && m.operator.Role == entities.RoleAdmin {
+			actions = append(actions, keyStyle.Render("F4 Admin"))
+		}
+		actions = append(actions, keyStyle.Render("ESC Salir"))
+	}
+	content = append(content, "", mutedStyle.Render("ACCIONES"), lipgloss.JoinHorizontal(lipgloss.Top, joinWithSpaces(actions)...))
+
+	body := lipgloss.JoinVertical(lipgloss.Left, content...)
+	bodyHeight := m.height - 7
+	if bodyHeight < 1 {
+		bodyHeight = 1
+	}
+	body = lipgloss.NewStyle().Width(width).MaxWidth(width).Height(bodyHeight).Render(body)
+	footer := m.homeStatusBar(width)
+	return boxStyle.Render(lipgloss.JoinVertical(lipgloss.Left, body, footer))
+}
+
+func joinWithSpaces(items []string) []string {
+	joined := make([]string, 0, len(items)*2-1)
+	for index, item := range items {
+		if index > 0 {
+			joined = append(joined, " ")
+		}
+		joined = append(joined, item)
+	}
+	return joined
+}
+
+func (m Model) loginView() string {
+	width := m.width - 6
+	if width < 1 {
+		width = 1
+	}
+	rows := []string{m.systemHeader(), "", titleStyle.Render("Acceso al comedor"), "", sectionStyle.Render("INICIAR SESIÓN"),
+		"Usuario", inputStyle.Render(textInput(m.loginUser, !m.loginKeyFocus)),
+		"Clave de acceso", inputStyle.Render(maskedInput(m.loginKey, m.loginKeyFocus)), "",
+		mutedStyle.Render("TAB cambia de campo · ENTER continúa"),
+	}
+	if m.loginError != "" {
+		rows = append(rows, "", warningStyle.Render(truncateDisplayWidth(m.loginError, max(1, width-2))))
+	}
+	if m.bootstrapKey != "" {
+		rows = append(rows, "", warningStyle.Render("Administrador inicial creado · usuario: "+m.bootstrapUsername), warningStyle.Render("Clave generada (guárdela ahora): "+m.bootstrapKey))
+	} else if m.operator == nil && m.loginError == "" {
+		rows = append(rows, "", mutedStyle.Render("Acceda con las credenciales asignadas por el administrador."))
+	}
+	body := lipgloss.JoinVertical(lipgloss.Left, rows...)
+	height := m.height - 7
+	if height < 1 {
+		height = 1
+	}
+	body = lipgloss.NewStyle().Width(width).MaxWidth(width).Height(height).Render(body)
+	footer := lipgloss.NewStyle().Width(width).MaxWidth(width).BorderTop(true).BorderForeground(lipgloss.Color("#A1A1AA")).PaddingTop(1).Render("Acceso local · ESC/CTRL+C salir")
+	return boxStyle.Render(lipgloss.JoinVertical(lipgloss.Left, body, footer))
+}
+
+func maskedInput(value []rune, focused bool) string {
+	masked := make([]rune, len(value))
+	for i := range masked {
+		masked[i] = '•'
+	}
+	return textInput(masked, focused)
+}
+
+func freeInputLine(label string, value []rune, placeholder string, focused bool, width int) string {
+	labelWidth := 20
+	if width < 52 {
+		labelWidth = width / 3
+		if labelWidth < 10 {
+			labelWidth = 10
+		}
+	}
+	inputWidth := width - labelWidth - 5
+	if inputWidth < 8 {
+		inputWidth = 8
+	}
+	text := "› " + placeholder
+	if len(value) > 0 {
+		text = textInput(value, focused)
+	} else if focused {
+		text = "▏ " + placeholder
+	}
+	style := inputStyle.Width(inputWidth)
+	if focused {
+		style = focusInputStyle.Width(inputWidth)
+	}
+	input := style.Render(mutedStyle.Render(text))
+	labelView := lipgloss.NewStyle().Width(labelWidth).Render(labelStyle.Render(label))
+	if width < 52 {
+		return lipgloss.JoinVertical(lipgloss.Left, labelView, input)
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top, labelView, " ", input)
+}
+
+func nonEmptyValue(value, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return value
+}
+
+func (m Model) homeStatusBar(width int) string {
+	message := m.statusView()
+	if width > 0 {
+		message = truncateDisplayWidth(m.status, width-2)
+		if m.lastResult != nil && m.status == m.lastResult.Detail {
+			switch m.lastResult.Status {
+			case entities.AttemptBeneficiaryOK, entities.AttemptFreeOK:
+				message = successStyle.Render(truncateDisplayWidth(m.status, width-2))
+			case entities.AttemptAlreadyRegistered, entities.AttemptOutsideWindow, entities.AttemptNoSchedule:
+				message = warningStyle.Render(truncateDisplayWidth(m.status, width-2))
+			case entities.AttemptNotFound, entities.AttemptNotEligible, entities.AttemptError:
+				message = dangerStyle.Render(truncateDisplayWidth(m.status, width-2))
+			default:
+				message = statusStyle.Render(truncateDisplayWidth(m.status, width-2))
+			}
+		} else if strings.HasPrefix(m.status, "Error:") || strings.HasPrefix(m.status, "No se pudo") {
+			message = dangerStyle.Render(truncateDisplayWidth(m.status, width-2))
+		} else if strings.Contains(m.status, "No hay") || strings.Contains(m.status, "Configure") {
+			message = warningStyle.Render(truncateDisplayWidth(m.status, width-2))
+		} else {
+			message = statusStyle.Render(truncateDisplayWidth(m.status, width-2))
+		}
+	}
+	return lipgloss.NewStyle().Width(width).MaxWidth(width).BorderTop(true).BorderForeground(lipgloss.Color("#A1A1AA")).PaddingTop(1).Render("ESTADO  " + message)
+}
+
+func (m Model) currentServiceReportView() string {
+	rows := []string{m.systemHeader(), "", titleStyle.Render("Resumen de la atención actual"), mutedStyle.Render(spanishWeekday(m.now) + ", " + m.now.Format("02-01-2006")), ""}
+	meal, window := "Sin servicio activo", m.config.Institution.Window
+	if m.active != nil {
+		meal = mealName(m.active.Meal)
+	}
+	rows = append(rows, sectionStyle.Render("SERVICIO"), fmt.Sprintf("%s   ·   Ventanilla: %s", meal, window), "")
+	if m.reportBusy && m.reportData == nil {
+		rows = append(rows, mutedStyle.Render("Calculando cantidades..."))
+	} else if m.reportError != "" && m.reportData == nil {
+		rows = append(rows, dangerStyle.Render("No se pudo cargar el reporte: "+m.reportError))
+	} else if m.active == nil || m.reportData == nil {
+		rows = append(rows, warningStyle.Render("No hay un servicio activo para resumir."))
+	} else {
+		count := entities.ScheduleReport{ScheduleID: m.active.ID}
+		for _, item := range m.reportData.Schedules {
+			if item.ScheduleID == m.active.ID {
+				count = item
+				break
+			}
+		}
+		rows = append(rows, sectionStyle.Render("CANTIDADES REGISTRADAS"),
+			fmt.Sprintf("Total de atenciones: %d", count.Total),
+			fmt.Sprintf("Estudiantes beneficiarios: %d", count.BeneficiaryCount),
+			fmt.Sprintf("Atenciones libres: %d", count.FreeCount))
+	}
+	body := lipgloss.JoinVertical(lipgloss.Left, rows...)
+	width := m.width - 6
+	if width < 1 {
+		width = 1
+	}
+	height := m.height - 7
+	if height < 1 {
+		height = 1
+	}
+	body = lipgloss.NewStyle().Width(width).MaxWidth(width).Height(height).Render(body)
+	footer := lipgloss.NewStyle().Width(width).MaxWidth(width).BorderTop(true).BorderForeground(lipgloss.Color("#A1A1AA")).PaddingTop(1).Render("F6 / ESC  Volver")
+	return boxStyle.Render(lipgloss.JoinVertical(lipgloss.Left, body, footer))
 }
 
 func (m Model) adminView() string {
-	rows := []string{titleStyle.Render("Administración de datos"), ""}
+	rows := []string{m.systemHeader(), "", titleStyle.Render("Administración de datos"), ""}
+	help := ""
 	switch m.adminPage {
 	case adminResourcesPage:
 		rows = append(rows, labelStyle.Render("Selecciona un modelo"), "")
-		for index, resource := range management.Resources() {
+		for index, resource := range sortedResources() {
 			prefix := "  "
+			line := resource.Title
 			if index == m.adminIndex {
 				prefix = "› "
+				line = selectedStyle.Render(line)
 			}
-			rows = append(rows, prefix+resource.Title)
+			rows = append(rows, prefix+line)
 		}
-		rows = append(rows, "", mutedStyle.Render(m.adminStatus), mutedStyle.Render("↑/↓ seleccionar   ENTER abrir   ESC volver"))
+		help = "↑/↓ seleccionar   ENTER abrir   ESC volver"
 	case adminListPage:
 		rows = append(rows, labelStyle.Render(resourceTitle(m.adminResource)), "")
 		if m.adminBusy && len(m.adminRecords) == 0 {
@@ -757,14 +1268,19 @@ func (m Model) adminView() string {
 				if maxWidth < 1 {
 					maxWidth = 1
 				}
-				rows = append(rows, truncateDisplayWidth(line, maxWidth))
+				line = truncateDisplayWidth(line, maxWidth)
+				if index == m.adminIndex {
+					line = selectedStyle.Render(line)
+				}
+				rows = append(rows, line)
 			}
 		}
 		pageCount := 1
 		if m.adminPageSize > 0 && m.adminTotal > 0 {
 			pageCount = (m.adminTotal + m.adminPageSize - 1) / m.adminPageSize
 		}
-		rows = append(rows, "", mutedStyle.Render(m.adminStatus), mutedStyle.Render(fmt.Sprintf("Página %d/%d · Total %d", m.adminPageNumber+1, pageCount, m.adminTotal)), mutedStyle.Render("C Crear   E Editar   D Eliminar   N/P Página sig./ant.   R Actualizar   ESC Modelos"))
+		rows = append(rows, "", mutedStyle.Render(fmt.Sprintf("Página %d/%d · Total %d", m.adminPageNumber+1, pageCount, m.adminTotal)))
+		help = "C Crear   E Editar   D Eliminar   N/P Páginas   R Actualizar   ESC Modelos"
 	case adminFormPage:
 		verb := "Nuevo"
 		if m.adminID != 0 {
@@ -793,9 +1309,16 @@ func (m Model) adminView() string {
 			if value == "" {
 				value = "(vacío)"
 			}
-			rows = append(rows, fmt.Sprintf("%s%s: %s", prefix, field.Label, value))
+			if field.Key == "access_key" && field.Value != "" {
+				value = strings.Repeat("•", len([]rune(field.Value)))
+			}
+			line := fmt.Sprintf("%s: %s", field.Label, value)
+			if index == m.adminField {
+				line = selectedStyle.Render(line)
+			}
+			rows = append(rows, prefix+line)
 		}
-		rows = append(rows, "", statusStyle.Render(m.adminStatus), mutedStyle.Render("TAB/↑/↓ cambiar campo   ENTER avanzar/guardar   Ctrl+S guardar   ESC cancelar"))
+		help = "TAB/↑/↓ cambiar   ENTER avanzar/guardar   Ctrl+S guardar   ESC cancelar"
 	case adminDeletePage:
 		var selected management.Record
 		for _, record := range m.adminRecords {
@@ -804,17 +1327,19 @@ func (m Model) adminView() string {
 				break
 			}
 		}
-		rows = append(rows, statusStyle.Render(fmt.Sprintf("¿Eliminar [%d] %s?", selected.ID, selected.Title)), "", mutedStyle.Render(m.adminStatus), mutedStyle.Render("Y confirmar   N/ESC cancelar"))
+		rows = append(rows, statusStyle.Render(fmt.Sprintf("¿Eliminar [%d] %s?", selected.ID, selected.Title)))
+		help = "Y confirmar   N/ESC cancelar"
 	}
 	body := lipgloss.JoinVertical(lipgloss.Left, rows...)
-	if m.width > 0 {
-		width := m.width - 6
-		if width < 1 {
-			width = 1
-		}
-		body = lipgloss.NewStyle().Width(width).MaxWidth(width).Render(body)
+	width := m.width - 6
+	if width < 1 {
+		width = 1
 	}
-	return boxStyle.Render(body)
+	if m.width > 0 {
+		body = lipgloss.NewStyle().Width(width).MaxWidth(width).Height(max(1, m.height-8)).Render(body)
+	}
+	footer := lipgloss.NewStyle().Width(width).MaxWidth(width).BorderTop(true).BorderForeground(lipgloss.Color("#A1A1AA")).PaddingTop(1).Render(statusStyle.Render(truncateDisplayWidth(m.adminStatus, max(1, width-2))) + "\n" + mutedStyle.Render(help))
+	return boxStyle.Render(lipgloss.JoinVertical(lipgloss.Left, body, footer))
 }
 
 func resourceTitle(resource management.Resource) string {
@@ -824,6 +1349,14 @@ func resourceTitle(resource management.Resource) string {
 		}
 	}
 	return string(resource)
+}
+
+func sortedResources() []management.ResourceInfo {
+	resources := management.Resources()
+	sort.SliceStable(resources, func(i, j int) bool {
+		return strings.ToLower(resources[i].Title) < strings.ToLower(resources[j].Title)
+	})
+	return resources
 }
 
 func truncateDisplayWidth(value string, maxWidth int) string {
@@ -860,9 +1393,8 @@ func (m Model) reportView() string {
 	if m.reportData != nil {
 		date = m.reportData.Daily.Date.Format("2006-01-02")
 	}
-	header := titleStyle.Render("Reporte diario")
 	meta := fmt.Sprintf("%s   %s", labelStyle.Render("Fecha"), date)
-	rows := []string{header, meta, ""}
+	rows := []string{titleStyle.Render("Reporte diario"), meta, ""}
 	if m.reportBusy && m.reportData == nil {
 		rows = append(rows, mutedStyle.Render("Cargando reportes..."))
 	} else if m.reportError != "" && m.reportData == nil {
@@ -874,9 +1406,9 @@ func (m Model) reportView() string {
 		}
 	}
 
-	visibleHeight := m.height - 8
+	visibleHeight := m.height - 12
 	if visibleHeight < 6 {
-		visibleHeight = 12
+		visibleHeight = 6
 	}
 	maxStart := len(rows) - visibleHeight
 	if maxStart < 0 {
@@ -890,14 +1422,18 @@ func (m Model) reportView() string {
 	if end > len(rows) {
 		end = len(rows)
 	}
-	body := strings.Join(rows[start:end], "\n")
+	body := lipgloss.JoinVertical(lipgloss.Left, m.systemHeader(), "", strings.Join(rows[start:end], "\n"))
 	footer := mutedStyle.Render("↑/↓ o PgUp/PgDn desplazar   F3 Actualizar   ESC Volver")
 	if m.width > 0 {
 		width := m.width - 6
 		if width < 1 {
 			width = 1
 		}
-		body = lipgloss.NewStyle().Width(width).MaxWidth(width).Render(body)
+		height := m.height - 7
+		if height < 1 {
+			height = 1
+		}
+		body = lipgloss.NewStyle().Width(width).MaxWidth(width).Height(height).Render(body)
 		footer = lipgloss.NewStyle().Width(width).MaxWidth(width).Render(footer)
 	}
 	return boxStyle.Render(lipgloss.JoinVertical(lipgloss.Left, body, "", footer))
@@ -938,7 +1474,15 @@ func (m Model) reportRows() []string {
 	if len(data.Free) == 0 {
 		rows = append(rows, mutedStyle.Render("Sin atenciones libres."))
 	} else {
-		for _, free := range data.Free {
+		freeEntries := append([]entities.FreeAttendanceReport(nil), data.Free...)
+		sort.SliceStable(freeEntries, func(i, j int) bool {
+			left, right := strings.ToLower(strings.TrimSpace(freeEntries[i].Name)), strings.ToLower(strings.TrimSpace(freeEntries[j].Name))
+			if left == right {
+				return freeEntries[i].RegisteredAt.Before(freeEntries[j].RegisteredAt)
+			}
+			return left < right
+		})
+		for _, free := range freeEntries {
 			identifier := free.Identifier
 			if identifier == "" {
 				identifier = "sin identificador"
@@ -957,8 +1501,9 @@ func (m Model) studentDetails() []string {
 	if result.Student != nil {
 		student := result.Student
 		lines := []string{
-			fmt.Sprintf("%s  %s %s", labelStyle.Render("Nombre"), student.FirstName, student.LastName),
-			fmt.Sprintf("%s  %s   %s  %s", labelStyle.Render("DNI"), student.DNI, labelStyle.Render("Código"), student.Code),
+			fieldLine("Nombre", student.FirstName+" "+student.LastName),
+			fieldLine("DNI", student.DNI),
+			fieldLine("Código", student.Code),
 		}
 		lines = append(lines, detailLine("Escuela", student.ProfessionalSchool))
 		lines = append(lines, detailLine("Programa", student.AcademicProgram))
@@ -969,10 +1514,10 @@ func (m Model) studentDetails() []string {
 			if result.Modality.Alias != "" {
 				modality += " (" + result.Modality.Alias + ")"
 			}
-			lines = append(lines, fmt.Sprintf("%s  %s · %s", labelStyle.Render("Modalidad de acceso"), modality, style.Render(state)))
+			lines = append(lines, fieldLine("Modalidad de acceso", modality+" · "+style.Render(state)))
 		}
 		beneficiaryState, beneficiaryStyle := eligibilityState(student.IsBeneficiary)
-		lines = append(lines, fmt.Sprintf("%s  %s", labelStyle.Render("Beneficiario"), beneficiaryStyle.Render(beneficiaryState)))
+		lines = append(lines, fieldLine("Beneficiario", beneficiaryStyle.Render(beneficiaryState)))
 		for _, item := range []struct {
 			label string
 			meal  entities.MealType
@@ -982,17 +1527,27 @@ func (m Model) studentDetails() []string {
 			{label: "Cena", meal: entities.MealDinner},
 		} {
 			state, style := eligibilityState(student.IsEligibleFor(item.meal))
-			lines = append(lines, fmt.Sprintf("%s  %s", labelStyle.Render(item.label), style.Render(state)))
+			lines = append(lines, fieldLine(item.label, style.Render(state)))
 		}
 		if result.Registration != nil {
-			lines = append(lines, fmt.Sprintf("Atención registrada: %s · Ventanilla %s", result.Registration.RegisteredAt.Local().Format("2006-01-02 15:04:05"), result.Registration.WindowName))
+			lines = append(lines, fieldLine("Atención registrada", result.Registration.RegisteredAt.Local().Format("2006-01-02 15:04:05")+" · Ventanilla "+result.Registration.WindowName))
 		}
 		if result.Previous != nil {
-			lines = append(lines, fmt.Sprintf("Atención previa: %s · Ventanilla %s", result.Previous.RegisteredAt.Local().Format("2006-01-02 15:04:05"), result.Previous.WindowName))
+			lines = append(lines, fieldLine("Atención previa", result.Previous.RegisteredAt.Local().Format("2006-01-02 15:04:05")+" · Ventanilla "+result.Previous.WindowName))
 		}
 		return lines
 	}
 	if result.Registration != nil && result.Registration.Type == entities.RegistrationFree {
+		if result.Provisional != nil {
+			provisional := result.Provisional
+			name := strings.TrimSpace(provisional.FirstName + " " + provisional.LastName)
+			return []string{
+				fieldLine("Comensal provisional", nonEmptyValue(name, "Sin nombre")),
+				fieldLine("DNI", nonEmptyValue(provisional.DNI, "No registrado")),
+				fieldLine("Código", nonEmptyValue(provisional.StudentCode, "No registrado")),
+				fieldLine("Atención registrada", result.Registration.RegisteredAt.Local().Format("2006-01-02 15:04:05")+" · Ventanilla "+result.Registration.WindowName),
+			}
+		}
 		return []string{
 			fmt.Sprintf("Registro libre: %s", result.Registration.FreeName),
 			fmt.Sprintf("Atención registrada: %s · Ventanilla %s", result.Registration.RegisteredAt.Local().Format("2006-01-02 15:04:05"), result.Registration.WindowName),
@@ -1031,7 +1586,11 @@ func detailLine(label, value string) string {
 	if strings.TrimSpace(value) == "" {
 		value = "No registrada"
 	}
-	return fmt.Sprintf("%s  %s", labelStyle.Render(label), value)
+	return fieldLine(label, value)
+}
+
+func fieldLine(label, value string) string {
+	return lipgloss.NewStyle().Width(25).Render(labelStyle.Render(label)) + "  " + value
 }
 
 func textInput(value []rune, focused bool) string {
@@ -1058,4 +1617,8 @@ func mealName(meal entities.MealType) string {
 	default:
 		return string(meal)
 	}
+}
+
+func spanishWeekday(at time.Time) string {
+	return [...]string{"domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"}[at.Weekday()]
 }

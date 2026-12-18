@@ -480,6 +480,10 @@ func (r *MealRegistrationRepository) FindBeneficiary(ctx context.Context, schedu
 	return scanRegistration(r.db.QueryRowContext(ctx, registrationSelect+` WHERE r.schedule_id = ? AND r.student_id = ?`, scheduleID, studentID))
 }
 
+func (r *MealRegistrationRepository) FindProvisionalAttendance(ctx context.Context, scheduleID, provisionalStudentID int64) (entities.MealRegistration, error) {
+	return scanRegistration(r.db.QueryRowContext(ctx, registrationSelect+` WHERE r.schedule_id = ? AND r.provisional_student_id = ?`, scheduleID, provisionalStudentID))
+}
+
 // FindRegistrationByID returns a meal registration by identifier.
 func (r *MealRegistrationRepository) FindRegistrationByID(ctx context.Context, id int64) (entities.MealRegistration, error) {
 	return scanRegistration(r.db.QueryRowContext(ctx, registrationSelect+` WHERE r.id = ?`, id))
@@ -507,19 +511,22 @@ WHERE s.service_date = ? ORDER BY r.registered_at, r.id`, date.Format("2006-01-0
 	return items, nil
 }
 
-const registrationSelect = `SELECT r.id, r.schedule_id, r.student_id, r.registration_type,
+const registrationSelect = `SELECT r.id, r.schedule_id, r.student_id, r.provisional_student_id, r.registration_type,
 r.free_name, r.free_identifier, r.window_name, r.registered_at FROM meal_registrations r`
 
 func scanRegistration(row rowScanner) (entities.MealRegistration, error) {
 	var item entities.MealRegistration
-	var studentID sql.NullInt64
+	var studentID, provisionalStudentID sql.NullInt64
 	var registeredAt string
-	if err := row.Scan(&item.ID, &item.ScheduleID, &studentID, &item.Type, &item.FreeName,
+	if err := row.Scan(&item.ID, &item.ScheduleID, &studentID, &provisionalStudentID, &item.Type, &item.FreeName,
 		&item.FreeIdentifier, &item.WindowName, &registeredAt); err != nil {
 		return entities.MealRegistration{}, mapNotFound(err)
 	}
 	if studentID.Valid {
 		item.StudentID = &studentID.Int64
+	}
+	if provisionalStudentID.Valid {
+		item.ProvisionalStudentID = &provisionalStudentID.Int64
 	}
 	var err error
 	item.RegisteredAt, err = parseSQLiteTime(registeredAt)
@@ -531,13 +538,16 @@ func scanRegistration(row rowScanner) (entities.MealRegistration, error) {
 
 // Create writes an attendance and returns it with its generated identifier.
 func (r *MealRegistrationRepository) Create(ctx context.Context, registration entities.MealRegistration) (entities.MealRegistration, error) {
-	var studentID any
+	var studentID, provisionalStudentID any
 	if registration.StudentID != nil {
 		studentID = *registration.StudentID
 	}
+	if registration.ProvisionalStudentID != nil {
+		provisionalStudentID = *registration.ProvisionalStudentID
+	}
 	result, err := r.db.ExecContext(ctx, `INSERT INTO meal_registrations
-(schedule_id, student_id, registration_type, free_name, free_identifier, window_name)
-VALUES (?, ?, ?, ?, ?, ?)`, registration.ScheduleID, studentID, string(registration.Type),
+(schedule_id, student_id, provisional_student_id, registration_type, free_name, free_identifier, window_name)
+VALUES (?, ?, ?, ?, ?, ?, ?)`, registration.ScheduleID, studentID, provisionalStudentID, string(registration.Type),
 		registration.FreeName, registration.FreeIdentifier, registration.WindowName)
 	if err != nil {
 		return entities.MealRegistration{}, mapConflict(err)

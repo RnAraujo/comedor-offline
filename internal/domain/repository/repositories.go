@@ -49,6 +49,7 @@ type ServiceScheduleRepository interface {
 // OperatorRepository manages operators assigned to service windows.
 type OperatorRepository interface {
 	FindByID(context.Context, int64) (entities.Operator, error)
+	FindByUsername(context.Context, string) (entities.Operator, error)
 	List(context.Context) ([]entities.Operator, error)
 	Create(context.Context, entities.Operator) (entities.Operator, error)
 	Update(context.Context, entities.Operator) (entities.Operator, error)
@@ -67,6 +68,7 @@ type ProvisionalCategoryRepository interface {
 // ProvisionalStudentRepository manages temporary attendee records.
 type ProvisionalStudentRepository interface {
 	FindProvisionalByID(context.Context, int64) (entities.ProvisionalStudent, error)
+	FindProvisionalByCategoryIdentifier(context.Context, int64, string, entities.MealType, time.Time) (entities.ProvisionalStudent, error)
 	ListProvisional(context.Context) ([]entities.ProvisionalStudent, error)
 	CreateProvisional(context.Context, entities.ProvisionalStudent) (entities.ProvisionalStudent, error)
 	UpdateProvisional(context.Context, entities.ProvisionalStudent) (entities.ProvisionalStudent, error)
@@ -77,6 +79,7 @@ type ProvisionalStudentRepository interface {
 type MealRegistrationRepository interface {
 	FindRegistrationByID(context.Context, int64) (entities.MealRegistration, error)
 	FindBeneficiary(context.Context, int64, int64) (entities.MealRegistration, error)
+	FindProvisionalAttendance(context.Context, int64, int64) (entities.MealRegistration, error)
 	ListRegistrationsByDate(context.Context, time.Time) ([]entities.MealRegistration, error)
 	Create(context.Context, entities.MealRegistration) (entities.MealRegistration, error)
 }

@@ -28,9 +28,13 @@ func (r *OperatorRepository) FindByID(ctx context.Context, id int64) (entities.O
 	return scanOperator(r.db.QueryRowContext(ctx, operatorSelect+` WHERE id = ?`, id))
 }
 
+func (r *OperatorRepository) FindByUsername(ctx context.Context, username string) (entities.Operator, error) {
+	return scanOperator(r.db.QueryRowContext(ctx, operatorSelect+` WHERE username = ? COLLATE NOCASE`, username))
+}
+
 // List returns operators ordered by window name.
 func (r *OperatorRepository) List(ctx context.Context) ([]entities.Operator, error) {
-	rows, err := r.db.QueryContext(ctx, operatorSelect+` ORDER BY window_name`)
+	rows, err := r.db.QueryContext(ctx, operatorSelect+` ORDER BY name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, fmt.Errorf("list operators: %w", err)
 	}
@@ -51,8 +55,8 @@ func (r *OperatorRepository) List(ctx context.Context) ([]entities.Operator, err
 
 // Create inserts an operator.
 func (r *OperatorRepository) Create(ctx context.Context, item entities.Operator) (entities.Operator, error) {
-	result, err := r.db.ExecContext(ctx, `INSERT INTO operators(name, window_name, can_view_reports, active)
-VALUES (?, ?, ?, ?)`, item.Name, item.WindowName, item.CanViewReports, item.Active)
+	result, err := r.db.ExecContext(ctx, `INSERT INTO operators(name, window_name, can_view_reports, active, username, role, credential_salt, credential_hash)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, item.Name, item.WindowName, item.CanViewReports, item.Active, item.Username, item.Role, item.CredentialSalt, item.CredentialHash)
 	if err != nil {
 		return entities.Operator{}, mapConflict(err)
 	}
@@ -66,8 +70,11 @@ VALUES (?, ?, ?, ?)`, item.Name, item.WindowName, item.CanViewReports, item.Acti
 // Update changes an operator's name, window, permissions, and active state.
 func (r *OperatorRepository) Update(ctx context.Context, item entities.Operator) (entities.Operator, error) {
 	result, err := r.db.ExecContext(ctx, `UPDATE operators SET name = ?, window_name = ?,
-can_view_reports = ?, active = ? WHERE id = ?`, item.Name, item.WindowName,
-		item.CanViewReports, item.Active, item.ID)
+can_view_reports = ?, active = ?, username = ?, role = ?,
+credential_salt = CASE WHEN length(?) > 0 THEN ? ELSE credential_salt END,
+credential_hash = CASE WHEN length(?) > 0 THEN ? ELSE credential_hash END WHERE id = ?`, item.Name, item.WindowName,
+		item.CanViewReports, item.Active, item.Username, item.Role,
+		item.CredentialHash, item.CredentialSalt, item.CredentialHash, item.CredentialHash, item.ID)
 	if err != nil {
 		return entities.Operator{}, mapConflict(err)
 	}
@@ -86,11 +93,11 @@ func (r *OperatorRepository) Delete(ctx context.Context, id int64) error {
 	return requireUpdatedRow(result)
 }
 
-const operatorSelect = `SELECT id, name, window_name, can_view_reports, active FROM operators`
+const operatorSelect = `SELECT id, name, window_name, can_view_reports, active, username, role, credential_salt, credential_hash FROM operators`
 
 func scanOperator(row rowScanner) (entities.Operator, error) {
 	var item entities.Operator
-	if err := row.Scan(&item.ID, &item.Name, &item.WindowName, &item.CanViewReports, &item.Active); err != nil {
+	if err := row.Scan(&item.ID, &item.Name, &item.WindowName, &item.CanViewReports, &item.Active, &item.Username, &item.Role, &item.CredentialSalt, &item.CredentialHash); err != nil {
 		return entities.Operator{}, mapNotFound(err)
 	}
 	return item, nil
@@ -198,6 +205,15 @@ func NewProvisionalStudentRepository(db *sql.DB) *ProvisionalStudentRepository {
 // FindProvisionalByID returns a provisional student by identifier.
 func (r *ProvisionalStudentRepository) FindProvisionalByID(ctx context.Context, id int64) (entities.ProvisionalStudent, error) {
 	return scanProvisionalStudent(r.db.QueryRowContext(ctx, provisionalStudentSelect+` WHERE id = ?`, id))
+}
+
+func (r *ProvisionalStudentRepository) FindProvisionalByCategoryIdentifier(ctx context.Context, categoryID int64, identifier string, meal entities.MealType, date time.Time) (entities.ProvisionalStudent, error) {
+	return scanProvisionalStudent(r.db.QueryRowContext(ctx, provisionalStudentSelect+` WHERE category_id = ?
+AND (dni = ? OR student_code = ?)
+AND (meal_type IS NULL OR meal_type = ?)
+AND (registration_date IS NULL OR registration_date = ?)
+ORDER BY (meal_type IS NOT NULL) DESC, (registration_date IS NOT NULL) DESC, last_name COLLATE NOCASE, first_name COLLATE NOCASE, id LIMIT 1`,
+		categoryID, identifier, identifier, string(meal), date.Format("2006-01-02")))
 }
 
 // ListProvisional returns temporary attendees ordered by most recent update.
