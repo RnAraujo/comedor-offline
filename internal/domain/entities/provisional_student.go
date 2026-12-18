@@ -20,7 +20,6 @@ type ProvisionalStudent struct {
 	StudentCode      string
 	FirstName        string
 	LastName         string
-	CategoryID       int64
 	Meal             *MealType
 	RegistrationDate *time.Time
 	Notes            string

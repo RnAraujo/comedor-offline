@@ -26,11 +26,11 @@ Se puede indicar otro archivo de configuración con `-config`:
 go run ./cmd/comedor -config ruta/config.json
 ```
 
-Las rutas de almacenamiento relativas se resuelven desde la carpeta del archivo de configuración. Al iniciar, la aplicación prepara las carpetas configuradas, escribe logs en formato JSON y crea `schema_version` junto con las tablas iniciales en SQLite. F1/ENTER registra estudiantes, F2 registra asistentes libres, F3 consulta reportes y F4 administra estudiantes, modalidades, horarios, operadores y registros provisionales. Los respaldos siguen pendientes.
+Las rutas de almacenamiento relativas se resuelven desde la carpeta del archivo de configuración. Al iniciar, la aplicación prepara las carpetas configuradas, escribe logs en formato JSON y crea `schema_version` junto con las tablas iniciales en SQLite. F1/ENTER registra estudiantes, F2 busca comensales del padrón provisional, F3 consulta reportes y F4 administra estudiantes, modalidades, horarios, operadores y registros provisionales. Los respaldos siguen pendientes.
 
 ## Configuración
 
-`config.json` contiene el nombre y versión de la aplicación, las rutas locales, la universidad, la ventanilla y las preferencias de idioma y tema. Los campos omitidos reciben valores predeterminados; el nombre y la versión tienen valores predeterminados para facilitar el arranque.
+`config.json` contiene el nombre y versión de la aplicación, las rutas locales, la universidad, la ventanilla y las preferencias de idioma y tema. `interface.records_per_page` determina cuántos registros muestra cada página (entre 1 y 200; el valor predeterminado es 100). Los campos omitidos reciben valores predeterminados; el nombre y la versión tienen valores predeterminados para facilitar el arranque.
 
 ## Compilar para Windows
 

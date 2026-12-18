@@ -36,6 +36,10 @@ type Record struct {
 	Title        string
 	Description  string
 	GeneratedKey string
+	HasStatus    bool
+	Enabled      bool
+	DNI          string
+	Code         string
 }
 
 // Page contains one bounded list page and its total record count.
@@ -75,7 +79,7 @@ func (s *Service) ListResource(ctx context.Context, resource Resource) ([]Record
 		}
 		rows := make([]Record, 0, len(items))
 		for _, item := range items {
-			rows = append(rows, Record{ID: item.ID, Title: strings.TrimSpace(item.FirstName + " " + item.LastName), Description: "DNI " + item.DNI + " · Código " + item.Code})
+			rows = append(rows, studentRecord(item))
 		}
 		return rows, nil
 	case ResourceModalities:
@@ -85,7 +89,7 @@ func (s *Service) ListResource(ctx context.Context, resource Resource) ([]Record
 		}
 		rows := make([]Record, 0, len(items))
 		for _, item := range items {
-			rows = append(rows, Record{ID: item.ID, Title: item.Name, Description: "Alias " + item.Alias})
+			rows = append(rows, Record{ID: item.ID, Title: item.Name, Description: "Alias " + item.Alias, HasStatus: true, Enabled: item.IsActive})
 		}
 		return rows, nil
 	case ResourceSchedules:
@@ -95,7 +99,7 @@ func (s *Service) ListResource(ctx context.Context, resource Resource) ([]Record
 		}
 		rows := make([]Record, 0, len(items))
 		for _, item := range items {
-			rows = append(rows, Record{ID: item.ID, Title: string(item.Meal) + " · " + item.ServiceDate.Format("2006-01-02"), Description: item.StartTime.Format("15:04") + "–" + item.EndTime.Format("15:04")})
+			rows = append(rows, Record{ID: item.ID, Title: string(item.Meal) + " · " + item.ServiceDate.Format("2006-01-02"), Description: item.StartTime.Format("15:04") + "–" + item.EndTime.Format("15:04"), HasStatus: true, Enabled: item.IsEnabled})
 		}
 		return rows, nil
 	case ResourceOperators:
@@ -105,7 +109,7 @@ func (s *Service) ListResource(ctx context.Context, resource Resource) ([]Record
 		}
 		rows := make([]Record, 0, len(items))
 		for _, item := range items {
-			rows = append(rows, Record{ID: item.ID, Title: item.Name, Description: item.Username + " · " + item.Role + " · Ventanilla " + item.WindowName})
+			rows = append(rows, Record{ID: item.ID, Title: item.Name, Description: item.Username + " · " + item.Role + " · Ventanilla " + item.WindowName, HasStatus: true, Enabled: item.Active})
 		}
 		return rows, nil
 	case ResourceProvisionalCategories:
@@ -115,7 +119,7 @@ func (s *Service) ListResource(ctx context.Context, resource Resource) ([]Record
 		}
 		rows := make([]Record, 0, len(items))
 		for _, item := range items {
-			rows = append(rows, Record{ID: item.ID, Title: item.Name, Description: "Código " + item.Code})
+			rows = append(rows, Record{ID: item.ID, Title: item.Name, Description: "Código " + item.Code, HasStatus: true, Enabled: item.IsActive})
 		}
 		return rows, nil
 	case ResourceProvisionalStudents:
@@ -162,7 +166,7 @@ func (s *Service) ListResourcePage(ctx context.Context, resource Resource, page,
 		}
 		records := make([]Record, 0, len(items))
 		for _, item := range items {
-			records = append(records, Record{ID: item.ID, Title: strings.TrimSpace(item.FirstName + " " + item.LastName), Description: "DNI " + item.DNI + " · Código " + item.Code})
+			records = append(records, studentRecord(item))
 		}
 		return Page{Records: records, Number: page, Size: pageSize, Total: total}, nil
 	}
@@ -191,6 +195,34 @@ func (s *Service) ListResourcePage(ctx context.Context, resource Resource, page,
 		end = total
 	}
 	return Page{Records: items[start:end], Number: page, Size: pageSize, Total: total}, nil
+}
+
+// SearchStudentPage finds students by a DNI or university-code substring.
+func (s *Service) SearchStudentPage(ctx context.Context, query string, page, pageSize int) (Page, error) {
+	if pageSize <= 0 {
+		pageSize = 100
+	}
+	if pageSize > 200 {
+		pageSize = 200
+	}
+	items, total, err := s.students.SearchPage(ctx, strings.TrimSpace(query), page, pageSize)
+	if err != nil {
+		return Page{}, err
+	}
+	records := make([]Record, 0, len(items))
+	for _, item := range items {
+		records = append(records, studentRecord(item))
+	}
+	return Page{Records: records, Number: page, Size: pageSize, Total: total}, nil
+}
+
+func studentRecord(item entities.Student) Record {
+	enabled := item.IsBeneficiary && (item.EligibleBreakfast || item.EligibleLunch || item.EligibleDinner)
+	return Record{
+		ID: item.ID, Title: strings.TrimSpace(item.LastName + ", " + item.FirstName),
+		Description: "DNI " + item.DNI + " · Código " + item.Code,
+		HasStatus:   true, Enabled: enabled, DNI: item.DNI, Code: item.Code,
+	}
 }
 
 // FormFields returns blank fields for creation or a populated record for editing.
@@ -241,7 +273,7 @@ func (s *Service) FormFields(ctx context.Context, resource Resource, id int64) (
 		if item.RegistrationDate != nil {
 			registrationDate = item.RegistrationDate.Format("2006-01-02")
 		}
-		return fields(map[string]string{"dni": item.DNI, "student_code": item.StudentCode, "first_name": item.FirstName, "last_name": item.LastName, "category_id": strconv.FormatInt(item.CategoryID, 10), "meal": meal, "registration_date": registrationDate, "notes": item.Notes}, ResourceProvisionalStudents), nil
+		return fields(map[string]string{"dni": item.DNI, "student_code": item.StudentCode, "first_name": item.FirstName, "last_name": item.LastName, "meal": meal, "registration_date": registrationDate, "notes": item.Notes}, ResourceProvisionalStudents), nil
 	default:
 		return nil, fmt.Errorf("unknown management resource %q", resource)
 	}
@@ -397,11 +429,7 @@ func (s *Service) SaveResource(ctx context.Context, resource Resource, id int64,
 		}
 		return Record{ID: saved.ID, Title: saved.Name, Description: "Código " + saved.Code}, nil
 	case ResourceProvisionalStudents:
-		categoryID, err := strconv.ParseInt(text("category_id"), 10, 64)
-		if err != nil {
-			return parseErr(fmt.Errorf("category ID: %w", err))
-		}
-		item := entities.ProvisionalStudent{ID: id, DNI: text("dni"), StudentCode: text("student_code"), FirstName: text("first_name"), LastName: text("last_name"), CategoryID: categoryID, Notes: text("notes")}
+		item := entities.ProvisionalStudent{ID: id, DNI: text("dni"), StudentCode: text("student_code"), FirstName: text("first_name"), LastName: text("last_name"), Notes: text("notes")}
 		if text("meal") != "" {
 			meal := entities.MealType(text("meal"))
 			item.Meal = &meal
@@ -414,6 +442,7 @@ func (s *Service) SaveResource(ctx context.Context, resource Resource, id int64,
 			item.RegistrationDate = &date
 		}
 		var saved entities.ProvisionalStudent
+		var err error
 		if id == 0 {
 			saved, err = s.CreateProvisionalStudent(ctx, item)
 		} else {
@@ -478,7 +507,7 @@ func fields(values map[string]string, resource Resource) []Field {
 		ResourceSchedules:             {{"service_date", "Fecha (AAAA-MM-DD)"}, {"meal", "Servicio (breakfast/lunch/dinner)"}, {"start_time", "Hora inicio (HH:MM)"}, {"end_time", "Hora fin (HH:MM)"}, {"is_enabled", "Habilitado (true/false)"}, {"free_mode_enabled", "Registro libre (true/false)"}},
 		ResourceOperators:             {{"name", "Nombre"}, {"username", "Usuario de acceso"}, {"role", "Rol (administrador/registrador)"}, {"window_name", "Ventanilla"}, {"access_key", "Nueva clave (vacío = generar)"}, {"active", "Activo (true/false)"}},
 		ResourceProvisionalCategories: {{"code", "Código"}, {"name", "Nombre"}, {"description", "Descripción"}, {"is_active", "Activa (true/false)"}},
-		ResourceProvisionalStudents:   {{"dni", "DNI (opcional, 8 dígitos)"}, {"student_code", "Código (opcional)"}, {"first_name", "Nombres"}, {"last_name", "Apellidos"}, {"category_id", "ID de categoría"}, {"meal", "Servicio opcional (breakfast/lunch/dinner)"}, {"registration_date", "Fecha opcional (AAAA-MM-DD)"}, {"notes", "Observaciones (máx. 1000 caracteres)"}},
+		ResourceProvisionalStudents:   {{"dni", "DNI (opcional, 8 dígitos)"}, {"student_code", "Código (opcional)"}, {"first_name", "Nombres"}, {"last_name", "Apellidos"}, {"meal", "Servicio opcional (breakfast/lunch/dinner)"}, {"registration_date", "Fecha opcional (AAAA-MM-DD)"}, {"notes", "Observaciones (máx. 1000 caracteres)"}},
 	}
 	result := make([]Field, 0, len(keys[resource]))
 	for _, field := range keys[resource] {

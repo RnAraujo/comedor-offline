@@ -207,18 +207,17 @@ func (r *ProvisionalStudentRepository) FindProvisionalByID(ctx context.Context, 
 	return scanProvisionalStudent(r.db.QueryRowContext(ctx, provisionalStudentSelect+` WHERE id = ?`, id))
 }
 
-func (r *ProvisionalStudentRepository) FindProvisionalByCategoryIdentifier(ctx context.Context, categoryID int64, identifier string, meal entities.MealType, date time.Time) (entities.ProvisionalStudent, error) {
-	return scanProvisionalStudent(r.db.QueryRowContext(ctx, provisionalStudentSelect+` WHERE category_id = ?
-AND (dni = ? OR student_code = ?)
+func (r *ProvisionalStudentRepository) FindProvisionalByIdentifier(ctx context.Context, identifier string, meal entities.MealType, date time.Time) (entities.ProvisionalStudent, error) {
+	return scanProvisionalStudent(r.db.QueryRowContext(ctx, provisionalStudentSelect+` WHERE (dni = ? OR student_code = ? COLLATE NOCASE)
 AND (meal_type IS NULL OR meal_type = ?)
 AND (registration_date IS NULL OR registration_date = ?)
 ORDER BY (meal_type IS NOT NULL) DESC, (registration_date IS NOT NULL) DESC, last_name COLLATE NOCASE, first_name COLLATE NOCASE, id LIMIT 1`,
-		categoryID, identifier, identifier, string(meal), date.Format("2006-01-02")))
+		identifier, identifier, string(meal), date.Format("2006-01-02")))
 }
 
 // ListProvisional returns temporary attendees ordered by most recent update.
 func (r *ProvisionalStudentRepository) ListProvisional(ctx context.Context) ([]entities.ProvisionalStudent, error) {
-	rows, err := r.db.QueryContext(ctx, provisionalStudentSelect+` ORDER BY updated_at DESC, id DESC`)
+	rows, err := r.db.QueryContext(ctx, provisionalStudentSelect+` ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, fmt.Errorf("list provisional students: %w", err)
 	}
@@ -241,8 +240,8 @@ func (r *ProvisionalStudentRepository) ListProvisional(ctx context.Context) ([]e
 func (r *ProvisionalStudentRepository) CreateProvisional(ctx context.Context, item entities.ProvisionalStudent) (entities.ProvisionalStudent, error) {
 	dni, code, meal, registrationDate := provisionalValues(item)
 	result, err := r.db.ExecContext(ctx, `INSERT INTO provisional_students
-(dni, student_code, first_name, last_name, category_id, meal_type, registration_date, notes)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, dni, code, item.FirstName, item.LastName, item.CategoryID, meal, registrationDate, item.Notes)
+(dni, student_code, first_name, last_name, meal_type, registration_date, notes)
+VALUES (?, ?, ?, ?, ?, ?, ?)`, dni, code, item.FirstName, item.LastName, meal, registrationDate, item.Notes)
 	if err != nil {
 		return entities.ProvisionalStudent{}, mapConflict(err)
 	}
@@ -257,9 +256,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, dni, code, item.FirstName, item.LastName, item
 func (r *ProvisionalStudentRepository) UpdateProvisional(ctx context.Context, item entities.ProvisionalStudent) (entities.ProvisionalStudent, error) {
 	dni, code, meal, registrationDate := provisionalValues(item)
 	result, err := r.db.ExecContext(ctx, `UPDATE provisional_students SET dni = ?, student_code = ?,
-first_name = ?, last_name = ?, category_id = ?, meal_type = ?, registration_date = ?, notes = ?,
+first_name = ?, last_name = ?, meal_type = ?, registration_date = ?, notes = ?,
 updated_at = CURRENT_TIMESTAMP WHERE id = ?`, dni, code, item.FirstName, item.LastName,
-		item.CategoryID, meal, registrationDate, item.Notes, item.ID)
+		meal, registrationDate, item.Notes, item.ID)
 	if err != nil {
 		return entities.ProvisionalStudent{}, mapConflict(err)
 	}
@@ -278,14 +277,14 @@ func (r *ProvisionalStudentRepository) DeleteProvisional(ctx context.Context, id
 	return requireUpdatedRow(result)
 }
 
-const provisionalStudentSelect = `SELECT id, dni, student_code, first_name, last_name, category_id,
+const provisionalStudentSelect = `SELECT id, dni, student_code, first_name, last_name,
 meal_type, registration_date, notes, created_at, updated_at FROM provisional_students`
 
 func scanProvisionalStudent(row rowScanner) (entities.ProvisionalStudent, error) {
 	var item entities.ProvisionalStudent
 	var dni, code, meal, registrationDate sql.NullString
 	var createdAt, updatedAt string
-	if err := row.Scan(&item.ID, &dni, &code, &item.FirstName, &item.LastName, &item.CategoryID,
+	if err := row.Scan(&item.ID, &dni, &code, &item.FirstName, &item.LastName,
 		&meal, &registrationDate, &item.Notes, &createdAt, &updatedAt); err != nil {
 		return entities.ProvisionalStudent{}, mapNotFound(err)
 	}

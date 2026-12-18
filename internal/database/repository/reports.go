@@ -109,8 +109,9 @@ GROUP BY s.id, s.meal_type, s.start_time, s.end_time ORDER BY s.start_time`, dat
 // FreeAttendance lists all free attendees registered on the given day.
 func (r *ReportsRepository) FreeAttendance(ctx context.Context, date time.Time) ([]entities.FreeAttendanceReport, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT r.registered_at, s.meal_type, r.free_name,
-r.free_identifier, r.window_name FROM meal_registrations r
+r.free_identifier, r.window_name, COALESCE(c.name, '') FROM meal_registrations r
 JOIN service_schedules s ON s.id = r.schedule_id
+LEFT JOIN provisional_categories c ON c.id = r.provisional_category_id
 WHERE s.service_date = ? AND r.registration_type = 'free'
 ORDER BY r.registered_at, r.id`, date.Format("2006-01-02"))
 	if err != nil {
@@ -122,7 +123,7 @@ ORDER BY r.registered_at, r.id`, date.Format("2006-01-02"))
 	for rows.Next() {
 		var report entities.FreeAttendanceReport
 		var registeredAt string
-		if err := rows.Scan(&registeredAt, &report.Meal, &report.Name, &report.Identifier, &report.WindowName); err != nil {
+		if err := rows.Scan(&registeredAt, &report.Meal, &report.Name, &report.Identifier, &report.WindowName, &report.CategoryName); err != nil {
 			return nil, fmt.Errorf("scan free attendance report: %w", err)
 		}
 		report.RegisteredAt, err = parseSQLiteTime(registeredAt)

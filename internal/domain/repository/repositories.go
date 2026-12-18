@@ -21,6 +21,7 @@ type StudentRepository interface {
 	FindByID(context.Context, int64) (entities.Student, error)
 	List(context.Context) ([]entities.Student, error)
 	ListPage(context.Context, int, int) ([]entities.Student, int, error)
+	SearchPage(context.Context, string, int, int) ([]entities.Student, int, error)
 	Create(context.Context, entities.Student) (entities.Student, error)
 	Update(context.Context, entities.Student) (entities.Student, error)
 	Delete(context.Context, int64) error
@@ -68,7 +69,7 @@ type ProvisionalCategoryRepository interface {
 // ProvisionalStudentRepository manages temporary attendee records.
 type ProvisionalStudentRepository interface {
 	FindProvisionalByID(context.Context, int64) (entities.ProvisionalStudent, error)
-	FindProvisionalByCategoryIdentifier(context.Context, int64, string, entities.MealType, time.Time) (entities.ProvisionalStudent, error)
+	FindProvisionalByIdentifier(context.Context, string, entities.MealType, time.Time) (entities.ProvisionalStudent, error)
 	ListProvisional(context.Context) ([]entities.ProvisionalStudent, error)
 	CreateProvisional(context.Context, entities.ProvisionalStudent) (entities.ProvisionalStudent, error)
 	UpdateProvisional(context.Context, entities.ProvisionalStudent) (entities.ProvisionalStudent, error)
@@ -80,6 +81,7 @@ type MealRegistrationRepository interface {
 	FindRegistrationByID(context.Context, int64) (entities.MealRegistration, error)
 	FindBeneficiary(context.Context, int64, int64) (entities.MealRegistration, error)
 	FindProvisionalAttendance(context.Context, int64, int64) (entities.MealRegistration, error)
+	FindProvisionalAttendanceByIdentifier(context.Context, int64, string) (entities.MealRegistration, error)
 	ListRegistrationsByDate(context.Context, time.Time) ([]entities.MealRegistration, error)
 	Create(context.Context, entities.MealRegistration) (entities.MealRegistration, error)
 }

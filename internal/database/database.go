@@ -10,9 +10,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const latestSchemaVersion = 4
+const latestSchemaVersion = 5
 
-//go:embed schema.sql migration_2.sql migration_3.sql migration_4.sql
+//go:embed schema.sql migration_2.sql migration_3.sql migration_4.sql migration_5.sql
 var schemaFiles embed.FS
 
 // Open opens the SQLite database, enables foreign keys, and applies migrations.
@@ -138,6 +138,24 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE schema_version SET version = 4 WHERE id = 1`); err != nil {
 			return fmt.Errorf("record schema version 4: %w", err)
+		}
+	}
+	if current < 5 {
+		migration, err := schemaFiles.ReadFile("migration_5.sql")
+		if err != nil {
+			return fmt.Errorf("read database migration 5: %w", err)
+		}
+		for _, statement := range strings.Split(string(migration), ";") {
+			statement = strings.TrimSpace(statement)
+			if statement == "" {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("apply database migration 5: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE schema_version SET version = 5 WHERE id = 1`); err != nil {
+			return fmt.Errorf("record schema version 5: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

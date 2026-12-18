@@ -25,6 +25,7 @@ type InstitutionConfig struct {
 }
 
 type InterfaceConfig struct {
-	Language string `json:"language"`
-	Theme    string `json:"theme"`
+	Language       string `json:"language"`
+	Theme          string `json:"theme"`
+	RecordsPerPage int    `json:"records_per_page"`
 }

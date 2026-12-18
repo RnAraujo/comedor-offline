@@ -43,4 +43,5 @@ type FreeAttendanceReport struct {
 	Name         string
 	Identifier   string
 	WindowName   string
+	CategoryName string
 }

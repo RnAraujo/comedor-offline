@@ -327,9 +327,6 @@ func validateProvisionalStudent(item entities.ProvisionalStudent) error {
 	if strings.TrimSpace(item.DNI) != "" && !validDNI(item.DNI) {
 		return fmt.Errorf("provisional student DNI must contain exactly eight digits")
 	}
-	if item.CategoryID <= 0 {
-		return fmt.Errorf("provisional student requires a category")
-	}
 	if (item.Meal == nil) != (item.RegistrationDate == nil) {
 		return fmt.Errorf("provisional student's meal and registration date must be set together")
 	}

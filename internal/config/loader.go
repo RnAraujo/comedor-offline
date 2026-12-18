@@ -62,6 +62,9 @@ func (c *Config) applyDefaults() {
 	if c.Interface.Theme == "" {
 		c.Interface.Theme = "default"
 	}
+	if c.Interface.RecordsPerPage == 0 {
+		c.Interface.RecordsPerPage = 100
+	}
 }
 
 // Validate checks required configuration values before startup.
@@ -84,6 +87,9 @@ func (c Config) Validate() error {
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("invalid config: missing %s", strings.Join(missing, ", "))
+	}
+	if c.Interface.RecordsPerPage < 1 || c.Interface.RecordsPerPage > 200 {
+		return fmt.Errorf("invalid config: interface.records_per_page must be between 1 and 200")
 	}
 	return nil
 }

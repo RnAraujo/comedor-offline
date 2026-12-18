@@ -50,7 +50,7 @@ func (r *StudentRepository) FindByID(ctx context.Context, id int64) (entities.St
 
 // List returns students ordered by family and given name.
 func (r *StudentRepository) List(ctx context.Context) ([]entities.Student, error) {
-	rows, err := r.db.QueryContext(ctx, studentSelect+` ORDER BY last_name, first_name`)
+	rows, err := r.db.QueryContext(ctx, studentSelect+` ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, fmt.Errorf("list students: %w", err)
 	}
@@ -92,7 +92,7 @@ func (r *StudentRepository) ListPage(ctx context.Context, page, pageSize int) ([
 		page = maxPage
 	}
 	offset := page * pageSize
-	rows, err := r.db.QueryContext(ctx, studentSelect+` ORDER BY last_name, first_name LIMIT ? OFFSET ?`, pageSize, offset)
+	rows, err := r.db.QueryContext(ctx, studentSelect+` ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE, id LIMIT ? OFFSET ?`, pageSize, offset)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list student page: %w", err)
 	}
@@ -107,6 +107,50 @@ func (r *StudentRepository) ListPage(ctx context.Context, page, pageSize int) ([
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, fmt.Errorf("read student page: %w", err)
+	}
+	return students, total, nil
+}
+
+// SearchPage returns students whose DNI or university code contains the query.
+func (r *StudentRepository) SearchPage(ctx context.Context, query string, page, pageSize int) ([]entities.Student, int, error) {
+	query = strings.TrimSpace(query)
+	if page < 0 {
+		page = 0
+	}
+	if pageSize <= 0 {
+		pageSize = 100
+	}
+	if pageSize > 200 {
+		pageSize = 200
+	}
+	pattern := "%" + query + "%"
+	var total int
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM students WHERE dni LIKE ? OR student_code LIKE ?`, pattern, pattern).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count matching students: %w", err)
+	}
+	lastPage := 0
+	if total > 0 {
+		lastPage = (total - 1) / pageSize
+	}
+	if page > lastPage {
+		page = lastPage
+	}
+	rows, err := r.db.QueryContext(ctx, studentSelect+` WHERE dni LIKE ? OR student_code LIKE ?
+ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE, id LIMIT ? OFFSET ?`, pattern, pattern, pageSize, page*pageSize)
+	if err != nil {
+		return nil, 0, fmt.Errorf("search student page: %w", err)
+	}
+	defer rows.Close()
+	students := make([]entities.Student, 0, pageSize)
+	for rows.Next() {
+		student, err := scanStudent(rows)
+		if err != nil {
+			return nil, 0, fmt.Errorf("scan matching student: %w", err)
+		}
+		students = append(students, student)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("read matching students: %w", err)
 	}
 	return students, total, nil
 }
@@ -484,6 +528,10 @@ func (r *MealRegistrationRepository) FindProvisionalAttendance(ctx context.Conte
 	return scanRegistration(r.db.QueryRowContext(ctx, registrationSelect+` WHERE r.schedule_id = ? AND r.provisional_student_id = ?`, scheduleID, provisionalStudentID))
 }
 
+func (r *MealRegistrationRepository) FindProvisionalAttendanceByIdentifier(ctx context.Context, scheduleID int64, identifier string) (entities.MealRegistration, error) {
+	return scanRegistration(r.db.QueryRowContext(ctx, registrationSelect+` WHERE r.schedule_id = ? AND r.free_identifier = ? COLLATE NOCASE AND r.provisional_student_id IS NOT NULL ORDER BY r.id LIMIT 1`, scheduleID, identifier))
+}
+
 // FindRegistrationByID returns a meal registration by identifier.
 func (r *MealRegistrationRepository) FindRegistrationByID(ctx context.Context, id int64) (entities.MealRegistration, error) {
 	return scanRegistration(r.db.QueryRowContext(ctx, registrationSelect+` WHERE r.id = ?`, id))
@@ -511,14 +559,14 @@ WHERE s.service_date = ? ORDER BY r.registered_at, r.id`, date.Format("2006-01-0
 	return items, nil
 }
 
-const registrationSelect = `SELECT r.id, r.schedule_id, r.student_id, r.provisional_student_id, r.registration_type,
+const registrationSelect = `SELECT r.id, r.schedule_id, r.student_id, r.provisional_student_id, r.provisional_category_id, r.registration_type,
 r.free_name, r.free_identifier, r.window_name, r.registered_at FROM meal_registrations r`
 
 func scanRegistration(row rowScanner) (entities.MealRegistration, error) {
 	var item entities.MealRegistration
-	var studentID, provisionalStudentID sql.NullInt64
+	var studentID, provisionalStudentID, provisionalCategoryID sql.NullInt64
 	var registeredAt string
-	if err := row.Scan(&item.ID, &item.ScheduleID, &studentID, &provisionalStudentID, &item.Type, &item.FreeName,
+	if err := row.Scan(&item.ID, &item.ScheduleID, &studentID, &provisionalStudentID, &provisionalCategoryID, &item.Type, &item.FreeName,
 		&item.FreeIdentifier, &item.WindowName, &registeredAt); err != nil {
 		return entities.MealRegistration{}, mapNotFound(err)
 	}
@@ -527,6 +575,9 @@ func scanRegistration(row rowScanner) (entities.MealRegistration, error) {
 	}
 	if provisionalStudentID.Valid {
 		item.ProvisionalStudentID = &provisionalStudentID.Int64
+	}
+	if provisionalCategoryID.Valid {
+		item.ProvisionalCategoryID = &provisionalCategoryID.Int64
 	}
 	var err error
 	item.RegisteredAt, err = parseSQLiteTime(registeredAt)
@@ -538,16 +589,19 @@ func scanRegistration(row rowScanner) (entities.MealRegistration, error) {
 
 // Create writes an attendance and returns it with its generated identifier.
 func (r *MealRegistrationRepository) Create(ctx context.Context, registration entities.MealRegistration) (entities.MealRegistration, error) {
-	var studentID, provisionalStudentID any
+	var studentID, provisionalStudentID, provisionalCategoryID any
 	if registration.StudentID != nil {
 		studentID = *registration.StudentID
 	}
 	if registration.ProvisionalStudentID != nil {
 		provisionalStudentID = *registration.ProvisionalStudentID
 	}
+	if registration.ProvisionalCategoryID != nil {
+		provisionalCategoryID = *registration.ProvisionalCategoryID
+	}
 	result, err := r.db.ExecContext(ctx, `INSERT INTO meal_registrations
-(schedule_id, student_id, provisional_student_id, registration_type, free_name, free_identifier, window_name)
-VALUES (?, ?, ?, ?, ?, ?, ?)`, registration.ScheduleID, studentID, provisionalStudentID, string(registration.Type),
+(schedule_id, student_id, provisional_student_id, provisional_category_id, registration_type, free_name, free_identifier, window_name)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, registration.ScheduleID, studentID, provisionalStudentID, provisionalCategoryID, string(registration.Type),
 		registration.FreeName, registration.FreeIdentifier, registration.WindowName)
 	if err != nil {
 		return entities.MealRegistration{}, mapConflict(err)
