@@ -187,9 +187,8 @@ type Request struct {
 	OperatorID *int64
 }
 
-// FreeRequest contains the information needed to register a non-beneficiary attendee.
+// FreeRequest identifies an official student who is not eligible for the selected meal.
 type FreeRequest struct {
-	Name       string
 	Identifier string
 	Meal       entities.MealType
 	At         time.Time
@@ -268,30 +267,66 @@ func (s *Service) RegisterStudent(ctx context.Context, request Request) (Result,
 	return withModality(s.accept(ctx, request, studentResult, registration, entities.AttemptBeneficiaryOK, "Atención registrada."))
 }
 
-// RegisterFree validates free mode and records an attendee outside the beneficiary list.
+// RegisterFree records an official student who is not eligible for the selected meal.
 func (s *Service) RegisterFree(ctx context.Context, request FreeRequest) (Result, error) {
-	request.Name = strings.TrimSpace(request.Name)
 	request.Identifier = strings.TrimSpace(request.Identifier)
 	common := Request{Identifier: request.Identifier, Meal: request.Meal, At: request.At, WindowName: request.WindowName, OperatorID: request.OperatorID}
-	if request.Name == "" {
-		return s.reject(ctx, common, nil, entities.AttemptError, "El nombre es obligatorio para el registro libre.")
+	if request.Identifier == "" {
+		return s.reject(ctx, common, nil, entities.AttemptError, "Ingrese el DNI o código del estudiante.")
 	}
-
-	schedule, result, err := s.loadOpenSchedule(ctx, common, nil)
+	student, err := s.students.FindByIdentifier(ctx, request.Identifier)
+	if errors.Is(err, repository.ErrNotFound) {
+		return s.reject(ctx, common, nil, entities.AttemptNotFound, "El estudiante no figura en el padrón oficial.")
+	}
+	if err != nil {
+		return s.fail(ctx, common, nil, fmt.Errorf("find free-attendance student: %w", err))
+	}
+	studentResult := &student
+	schedule, result, err := s.loadOpenSchedule(ctx, common, studentResult)
 	if err != nil || result != nil {
 		return resultOrError(result, err)
 	}
 	if !schedule.FreeModeEnabled {
-		return s.reject(ctx, common, nil, entities.AttemptNotEligible, "El registro libre no está habilitado para este servicio.")
+		return s.reject(ctx, common, studentResult, entities.AttemptNotEligible, "La atención libre no está habilitada para este servicio.")
 	}
+	if student.IsBeneficiary && student.IsEligibleFor(request.Meal) {
+		return s.reject(ctx, common, studentResult, entities.AttemptNotEligible, "El estudiante está habilitado; use el registro de beneficiario.")
+	}
+	modality, err := s.modalities.FindByID(ctx, student.AccessModalityID)
+	if err != nil {
+		return s.fail(ctx, common, studentResult, fmt.Errorf("find student access modality: %w", err))
+	}
+	previous, err := s.registrations.FindBeneficiary(ctx, schedule.ID, student.ID)
+	if err == nil {
+		return s.rejectWithPrevious(ctx, common, studentResult, previous, "El estudiante ya fue atendido en este servicio.")
+	}
+	if !errors.Is(err, repository.ErrNotFound) {
+		return s.fail(ctx, common, studentResult, fmt.Errorf("check previous free attendance: %w", err))
+	}
+	studentID := student.ID
+	name := strings.TrimSpace(student.FirstName + " " + student.LastName)
 	registration, err := s.registrations.Create(ctx, entities.MealRegistration{
-		ScheduleID: schedule.ID, Type: entities.RegistrationFree, FreeName: request.Name,
+		ScheduleID: schedule.ID, StudentID: &studentID, Type: entities.RegistrationFree, FreeName: name,
 		FreeIdentifier: request.Identifier, WindowName: request.WindowName,
 	})
-	if err != nil {
-		return s.fail(ctx, common, nil, fmt.Errorf("create free attendance: %w", err))
+	if errors.Is(err, repository.ErrConflict) {
+		previous, lookupErr := s.registrations.FindBeneficiary(ctx, schedule.ID, student.ID)
+		if lookupErr == nil {
+			return s.rejectWithPrevious(ctx, common, studentResult, previous, "El estudiante ya fue atendido en este servicio.")
+		}
+		return s.fail(ctx, common, studentResult, fmt.Errorf("free attendance conflict: %w", err))
 	}
-	return s.accept(ctx, common, nil, registration, entities.AttemptFreeOK, "Atención libre registrada.")
+	if err != nil {
+		return s.fail(ctx, common, studentResult, fmt.Errorf("create free attendance: %w", err))
+	}
+	accepted, err := s.accept(ctx, common, studentResult, registration, entities.AttemptFreeOK, "Atención libre registrada para estudiante no habilitado.")
+	accepted.Modality = &modality
+	return accepted, err
+}
+
+// FindStudent resolves an official student by DNI or university code.
+func (s *Service) FindStudent(ctx context.Context, identifier string) (entities.Student, error) {
+	return s.students.FindByIdentifier(ctx, strings.TrimSpace(identifier))
 }
 
 func (s *Service) loadOpenSchedule(ctx context.Context, request Request, student *entities.Student) (entities.ServiceSchedule, *Result, error) {

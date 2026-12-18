@@ -39,7 +39,7 @@ type provisionalChoicesMsg struct {
 }
 
 type provisionalLookupMsg struct {
-	student entities.ProvisionalStudent
+	student entities.Student
 	err     error
 }
 
@@ -110,7 +110,7 @@ type Model struct {
 	freeMealIndex     int
 	freeCategories    []entities.ProvisionalCategory
 	freeSchedules     []entities.ServiceSchedule
-	freeStudent       *entities.ProvisionalStudent
+	freeStudent       *entities.Student
 	freeLookupBusy    bool
 	keys              keyMap
 	now               time.Time
@@ -321,7 +321,7 @@ func lookupProvisional(service *attendance.Service, identifier string, meal enti
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		student, err := service.FindProvisional(ctx, identifier, meal, date)
+		student, err := service.FindStudent(ctx, identifier)
 		return provisionalLookupMsg{student: student, err: err}
 	}
 }
@@ -331,6 +331,15 @@ func registerProvisional(service *attendance.Service, request attendance.Provisi
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		result, err := service.RegisterProvisional(ctx, request)
+		return attendanceMsg{result: result, err: err}
+	}
+}
+
+func registerFreeStudent(service *attendance.Service, request attendance.FreeRequest) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		result, err := service.RegisterFree(ctx, request)
 		return attendanceMsg{result: result, err: err}
 	}
 }
@@ -465,10 +474,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.freeLookupBusy = false
 		if msg.err != nil {
 			m.freeStudent = nil
-			m.status = "No se encontró un comensal provisional para esa fecha y servicio."
+			m.status = "El estudiante no figura en el padrón oficial."
 		} else {
 			m.freeStudent = &msg.student
-			m.status = "Comensal encontrado. Presione ENTER para confirmar la atención."
+			m.status = "Estudiante oficial encontrado. Presione ENTER para confirmar la atención libre."
 		}
 	case authStateMsg:
 		m.loginMode = true
@@ -692,13 +701,19 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.freeMode = true
-		m.freeFocus = 0
+		m.freeFocus = 2
 		m.freeID = nil
 		m.freeStudent = nil
-		m.freeBusy = true
+		m.freeBusy = false
 		m.freeCategories, m.freeSchedules = nil, nil
-		m.status = "Cargando categorías provisionales y servicios habilitados..."
-		return m, loadProvisionalChoices(m.management, m.attendance, m.now)
+		if m.active == nil {
+			m.status = "No hay un servicio activo para registrar la atención libre."
+		} else if !m.active.FreeModeEnabled {
+			m.status = "La atención libre no está habilitada para este servicio."
+		} else {
+			m.status = "Ingrese el DNI o código del estudiante del padrón oficial."
+		}
+		return m, nil
 	case key.Matches(msg, m.keys.reports):
 		if m.operator != nil && !m.operator.CanViewReports {
 			m.status = "Su rol no tiene permiso para consultar reportes."
@@ -788,31 +803,25 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.freeMode {
-			if len(m.freeCategories) == 0 || len(m.freeSchedules) == 0 {
-				m.status = "Se requiere al menos una categoría y un servicio habilitado en la fecha de hoy."
-				return m, nil
-			}
-			if m.freeFocus < 2 {
-				m.freeFocus++
-				m.status = []string{"Seleccione una categoría provisional.", "Seleccione el servicio habilitado.", "Ingrese el DNI o código para buscar."}[m.freeFocus]
+			if m.active == nil || !m.active.FreeModeEnabled {
+				m.status = "No hay servicio activo con atención libre habilitada."
 				return m, nil
 			}
 			if m.freeStudent != nil {
 				m.busy = true
-				m.status = "Registrando atención provisional..."
-				return m, registerProvisional(m.attendance, attendance.ProvisionalRequest{
-					CategoryID: m.freeCategories[m.freeCategoryIndex].ID, Identifier: string(m.freeID),
-					Meal: m.freeSchedules[m.freeMealIndex].Meal, At: m.now,
+				m.status = "Registrando atención libre..."
+				return m, registerFreeStudent(m.attendance, attendance.FreeRequest{
+					Identifier: string(m.freeID), Meal: m.active.Meal, At: m.now,
 					WindowName: m.config.Institution.Window, OperatorID: m.operatorID(),
 				})
 			}
 			if strings.TrimSpace(string(m.freeID)) == "" {
-				m.status = "Ingrese el DNI o código del comensal provisional."
+				m.status = "Ingrese el DNI o código del estudiante."
 				return m, nil
 			}
 			m.freeLookupBusy = true
-			m.status = "Buscando en la categoría seleccionada..."
-			return m, lookupProvisional(m.attendance, string(m.freeID), m.freeSchedules[m.freeMealIndex].Meal, m.now)
+			m.status = "Buscando en el padrón oficial..."
+			return m, lookupProvisional(m.attendance, string(m.freeID), m.active.Meal, m.now)
 		}
 		if m.active == nil {
 			m.status = "No hay un horario activo. Configure los horarios del día para registrar atenciones."
@@ -1233,43 +1242,26 @@ func (m Model) View() string {
 	content := []string{headerRow, "", fmt.Sprintf("%s  %s   %s  %s", serviceStyle.Render(serviceName), mutedStyle.Render("VENTANILLA"), window, mutedStyle.Render("· "+spanishWeekday(m.now))), ""}
 	if m.freeMode {
 		content = append(content,
-			sectionStyle.Render("ATENCIÓN A COMENSAL PROVISIONAL"),
-			mutedStyle.Render("Busque a una persona no beneficiaria dentro del padrón provisional."),
+			sectionStyle.Render("ATENCIÓN LIBRE A ESTUDIANTE OFICIAL"),
+			mutedStyle.Render("Para estudiantes del padrón que no están habilitados para este servicio."),
 			"",
 		)
-		category := "Cargando categorías..."
-		if !m.freeBusy {
-			category = "Sin categorías activas"
-			if len(m.freeCategories) > 0 {
-				item := m.freeCategories[m.freeCategoryIndex]
-				category = selectedStyle.Render(item.Name) + mutedStyle.Render(fmt.Sprintf("  (%d de %d)", m.freeCategoryIndex+1, len(m.freeCategories)))
-			}
-		}
-		meal := "Sin servicios habilitados"
-		if len(m.freeSchedules) > 0 {
-			item := m.freeSchedules[m.freeMealIndex]
-			meal = selectedStyle.Render(mealName(item.Meal)) + mutedStyle.Render(" · habilitado para "+item.ServiceDate.Format("02-01-2006"))
-		}
 		content = append(content,
-			fieldLine("Categoría del evento", category),
-			fieldLine("Servicio", meal),
-			mutedStyle.Render("La programación valida la fecha y el servicio; no restringe por hora."),
+			fieldLine("Servicio activo", serviceName),
+			mutedStyle.Render("La atención se vincula al estudiante oficial y se valida contra duplicados."),
 			"",
-			freeInputLine("Buscar DNI o código", m.freeID, "Escriba el identificador", m.freeFocus == 2, width),
+			freeInputLine("DNI o código", m.freeID, "Escriba el identificador", true, width),
 		)
 		if m.freeLookupBusy {
 			content = append(content, mutedStyle.Render("Buscando comensal..."))
 		} else if m.freeStudent != nil {
 			name := strings.TrimSpace(m.freeStudent.FirstName + " " + m.freeStudent.LastName)
-			if name == "" {
-				name = nonEmptyValue(m.freeStudent.DNI, m.freeStudent.StudentCode)
-			}
 			content = append(content, "", sectionStyle.Render("COMENSAL ENCONTRADO"),
 				fieldLine("Nombre", name), fieldLine("DNI", nonEmptyValue(m.freeStudent.DNI, "No registrado")),
-				fieldLine("Código", nonEmptyValue(m.freeStudent.StudentCode, "No registrado")),
+				fieldLine("Código", nonEmptyValue(m.freeStudent.Code, "No registrado")),
 				warningStyle.Render("Presione ENTER nuevamente para registrar la atención."))
 		}
-		content = append(content, mutedStyle.Render("↑/↓ elegir categoría o servicio · TAB cambiar campo · ENTER buscar / confirmar"), "")
+		content = append(content, mutedStyle.Render("ENTER buscar / confirmar · ESC cancelar"), "")
 	} else {
 		content = append(content,
 			sectionStyle.Render("BUSCAR Y REGISTRAR ESTUDIANTE"),
@@ -1284,7 +1276,7 @@ func (m Model) View() string {
 	content = append(content, "")
 	content = append(content, sectionStyle.Render("HOY"))
 	if m.reportData != nil {
-		content = append(content, fmt.Sprintf("%s  %s   %s  %s   %s  %s", keyStyle.Render("ATENCIONES"), m.reportData.Daily.Total, keyStyle.Render("BENEFICIARIOS"), m.reportData.Daily.BeneficiaryCount, keyStyle.Render("LIBRES"), m.reportData.Daily.FreeCount))
+		content = append(content, fmt.Sprintf("%s  %d   %s  %d   %s  %d", keyStyle.Render("ATENCIONES"), m.reportData.Daily.Total, keyStyle.Render("BENEFICIARIOS"), m.reportData.Daily.BeneficiaryCount, keyStyle.Render("LIBRES"), m.reportData.Daily.FreeCount))
 	} else {
 		content = append(content, mutedStyle.Render("Sin datos disponibles"))
 	}
@@ -1994,6 +1986,13 @@ func (m Model) studentDetails() []string {
 		return lines
 	}
 	if result.Registration != nil && result.Registration.Type == entities.RegistrationFree {
+		if result.Student != nil {
+			return []string{
+				fieldLine("Estudiante oficial", strings.TrimSpace(result.Student.FirstName+" "+result.Student.LastName)),
+				fieldLine("DNI", result.Student.DNI), fieldLine("Código", result.Student.Code),
+				fieldLine("Atención libre", result.Registration.RegisteredAt.Local().Format("2006-01-02 15:04:05")+" · Ventanilla "+result.Registration.WindowName),
+			}
+		}
 		if result.Provisional != nil {
 			provisional := result.Provisional
 			name := strings.TrimSpace(provisional.FirstName + " " + provisional.LastName)

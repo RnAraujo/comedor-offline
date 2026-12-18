@@ -61,7 +61,7 @@ CREATE TABLE meal_registrations (
     registered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CHECK (
         (registration_type = 'beneficiary' AND student_id IS NOT NULL AND free_name = '') OR
-        (registration_type = 'free' AND student_id IS NULL AND length(trim(free_name)) > 0)
+        (registration_type = 'free' AND length(trim(free_name)) > 0)
     ),
     UNIQUE(schedule_id, student_id)
 );
