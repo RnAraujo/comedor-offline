@@ -99,4 +99,5 @@ type ReportRepository interface {
 	ByModality(context.Context, time.Time) ([]entities.ModalityReport, error)
 	BySchedule(context.Context, time.Time) ([]entities.ScheduleReport, error)
 	FreeAttendance(context.Context, time.Time) ([]entities.FreeAttendanceReport, error)
+	StudentAttendances(context.Context, time.Time, *entities.MealType) ([]entities.StudentAttendanceReport, error)
 }

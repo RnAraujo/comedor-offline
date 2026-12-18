@@ -138,4 +138,45 @@ ORDER BY r.registered_at, r.id`, date.Format("2006-01-02"))
 	return reports, nil
 }
 
+// StudentAttendances lists successfully served beneficiary students for one day.
+func (r *ReportsRepository) StudentAttendances(ctx context.Context, date time.Time, meal *entities.MealType) ([]entities.StudentAttendanceReport, error) {
+	query := `SELECT r.id, r.schedule_id, r.registered_at, s.meal_type, st.id, st.student_code, st.dni,
+st.first_name, st.last_name, st.professional_school, st.academic_program, st.faculty, a.name, r.window_name
+FROM meal_registrations r
+JOIN service_schedules s ON s.id = r.schedule_id
+JOIN students st ON st.id = r.student_id
+JOIN access_modalities a ON a.id = st.access_modality_id
+WHERE s.service_date = ? AND r.registration_type = 'beneficiary'`
+	args := []any{date.Format("2006-01-02")}
+	if meal != nil {
+		query += ` AND s.meal_type = ?`
+		args = append(args, string(*meal))
+	}
+	query += ` ORDER BY st.last_name COLLATE NOCASE, st.first_name COLLATE NOCASE, r.registered_at, r.id`
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query served students: %w", err)
+	}
+	defer rows.Close()
+	items := make([]entities.StudentAttendanceReport, 0)
+	for rows.Next() {
+		var item entities.StudentAttendanceReport
+		var registeredAt string
+		if err := rows.Scan(&item.RegistrationID, &item.ScheduleID, &registeredAt, &item.Meal, &item.StudentID,
+			&item.StudentCode, &item.DNI, &item.FirstName, &item.LastName, &item.ProfessionalSchool,
+			&item.AcademicProgram, &item.Faculty, &item.AccessModality, &item.WindowName); err != nil {
+			return nil, fmt.Errorf("scan served student: %w", err)
+		}
+		item.RegisteredAt, err = parseSQLiteTime(registeredAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse served-student timestamp: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read served students: %w", err)
+	}
+	return items, nil
+}
+
 var _ domainrepo.ReportRepository = (*ReportsRepository)(nil)

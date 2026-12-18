@@ -48,6 +48,13 @@ type reportsMsg struct {
 	err     error
 }
 
+type servedStudentsMsg struct {
+	date  time.Time
+	meal  *entities.MealType
+	items []entities.StudentAttendanceReport
+	err   error
+}
+
 type authStateMsg struct {
 	needsBootstrap bool
 	accessKey      string
@@ -126,6 +133,14 @@ type Model struct {
 	reportError       string
 	reportBusy        bool
 	reportOffset      int
+	servedMode        bool
+	servedDetailMode  bool
+	servedDate        time.Time
+	servedMeal        *entities.MealType
+	servedItems       []entities.StudentAttendanceReport
+	servedIndex       int
+	servedBusy        bool
+	servedError       string
 	adminMode         bool
 	adminPage         string
 	adminResource     management.Resource
@@ -146,7 +161,7 @@ type Model struct {
 }
 
 type keyMap struct {
-	exit, search, free, reports, settings, backup, currentReport key.Binding
+	exit, search, free, reports, settings, backup, currentReport, served key.Binding
 }
 
 var (
@@ -187,6 +202,7 @@ func New(cfg *config.Config, service *attendance.Service, reportService *reports
 			settings:      key.NewBinding(key.WithKeys("f4")),
 			backup:        key.NewBinding(key.WithKeys("f5")),
 			currentReport: key.NewBinding(key.WithKeys("f6")),
+			served:        key.NewBinding(key.WithKeys("f7")),
 		},
 		status:    "Sistema listo. Busca por DNI o código y presiona ENTER para registrar.",
 		loginMode: true,
@@ -325,6 +341,15 @@ func loadReports(service *reports.Service, date time.Time) tea.Cmd {
 		defer cancel()
 		summary, err := service.DailySummary(ctx, date)
 		return reportsMsg{summary: summary, err: err}
+	}
+}
+
+func loadServedStudents(service *reports.Service, date time.Time, meal *entities.MealType) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		items, err := service.StudentAttendances(ctx, date, meal)
+		return servedStudentsMsg{date: date, meal: meal, items: items, err: err}
 	}
 }
 
@@ -494,6 +519,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.reportData = &msg.summary
 			m.reportError = ""
 		}
+	case servedStudentsMsg:
+		if sameCalendarDate(msg.date, m.servedDate) && sameMeal(msg.meal, m.servedMeal) {
+			m.servedBusy = false
+			if msg.err != nil {
+				m.servedError = msg.err.Error()
+			} else {
+				m.servedItems = msg.items
+				m.servedError = ""
+				if m.servedIndex >= len(m.servedItems) {
+					m.servedIndex = max(0, len(m.servedItems)-1)
+				}
+			}
+		}
 	case adminListMsg:
 		m.adminBusy = false
 		if msg.err != nil {
@@ -585,6 +623,14 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.currentReportMode = false
 			return m, nil
 		}
+		if m.servedMode {
+			if m.servedDetailMode {
+				m.servedDetailMode = false
+			} else {
+				m.servedMode = false
+			}
+			return m, nil
+		}
 		if m.freeMode {
 			m.freeMode = false
 			m.freeID = nil
@@ -597,6 +643,9 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.adminMode {
 		return m.updateAdminKey(msg)
+	}
+	if m.servedMode {
+		return m.updateServedKey(msg)
 	}
 	if m.busy {
 		return m, nil
@@ -672,6 +721,20 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, loadReports(m.reports, m.now)
 		}
 		return m, nil
+	case key.Matches(msg, m.keys.served):
+		if m.operator != nil && !m.operator.CanViewReports {
+			m.status = "Su rol no tiene permiso para consultar atenciones registradas."
+			return m, nil
+		}
+		m.servedMode = true
+		m.servedDetailMode = false
+		m.servedDate = dateOnly(m.now)
+		m.servedMeal = nil
+		m.servedIndex = 0
+		m.servedItems = nil
+		m.servedBusy = true
+		m.servedError = ""
+		return m, loadServedStudents(m.reports, m.servedDate, m.servedMeal)
 	case key.Matches(msg, m.keys.settings):
 		if m.operator != nil && m.operator.Role != entities.RoleAdmin {
 			m.status = "Solo el administrador puede acceder a la administración."
@@ -1032,6 +1095,79 @@ func (m Model) operatorID() *int64 {
 	return &id
 }
 
+func dateOnly(value time.Time) time.Time {
+	year, month, day := value.Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, value.Location())
+}
+
+func sameCalendarDate(left, right time.Time) bool {
+	return left.Format("2006-01-02") == right.Format("2006-01-02")
+}
+
+func sameMeal(left, right *entities.MealType) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	return *left == *right
+}
+
+func (m Model) updateServedKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.servedDetailMode {
+		if msg.String() == "esc" || msg.String() == "enter" {
+			m.servedDetailMode = false
+		}
+		return m, nil
+	}
+	switch msg.String() {
+	case "esc":
+		m.servedMode = false
+	case "up", "k":
+		if m.servedIndex > 0 {
+			m.servedIndex--
+		}
+	case "down", "j":
+		if m.servedIndex+1 < len(m.servedItems) {
+			m.servedIndex++
+		}
+	case "left", "-":
+		m.servedDate = m.servedDate.AddDate(0, 0, -1)
+		return m.reloadServedStudents()
+	case "right", "+":
+		m.servedDate = m.servedDate.AddDate(0, 0, 1)
+		return m.reloadServedStudents()
+	case "b":
+		meal := entities.MealBreakfast
+		m.servedMeal = &meal
+		return m.reloadServedStudents()
+	case "a":
+		meal := entities.MealLunch
+		m.servedMeal = &meal
+		return m.reloadServedStudents()
+	case "c":
+		meal := entities.MealDinner
+		m.servedMeal = &meal
+		return m.reloadServedStudents()
+	case "t":
+		m.servedMeal = nil
+		return m.reloadServedStudents()
+	case "r":
+		return m.reloadServedStudents()
+	case "v":
+		if len(m.servedItems) > 0 && m.servedIndex >= 0 && m.servedIndex < len(m.servedItems) {
+			m.servedDetailMode = true
+		}
+	}
+	return m, nil
+}
+
+func (m Model) reloadServedStudents() (tea.Model, tea.Cmd) {
+	m.servedBusy = true
+	m.servedError = ""
+	m.servedItems = nil
+	m.servedIndex = 0
+	return m, loadServedStudents(m.reports, m.servedDate, m.servedMeal)
+}
+
 func (m Model) systemHeader() string {
 	width := m.width - 6
 	if width < 1 {
@@ -1067,6 +1203,9 @@ func (m Model) View() string {
 	}
 	if m.currentReportMode {
 		return m.currentServiceReportView()
+	}
+	if m.servedMode {
+		return m.servedStudentsView()
 	}
 	if m.reportMode {
 		return m.reportView()
@@ -1155,7 +1294,7 @@ func (m Model) View() string {
 	} else {
 		actions = append(actions, keyStyle.Render("F1 Buscar"), keyStyle.Render("F2 Provisional"))
 		if m.operator != nil && m.operator.CanViewReports {
-			actions = append(actions, keyStyle.Render("F3 Reportes"), keyStyle.Render("F6 Resumen"))
+			actions = append(actions, keyStyle.Render("F3 Reportes"), keyStyle.Render("F6 Resumen"), keyStyle.Render("F7 Atendidos"))
 		}
 		if m.operator != nil && m.operator.Role == entities.RoleAdmin {
 			actions = append(actions, keyStyle.Render("F4 Admin"))
@@ -1395,7 +1534,13 @@ func (m Model) adminView() string {
 					detailsText += "   ·   " + statusLabel(item.Enabled)
 				}
 				line := ""
-				if m.adminResource == management.ResourceStudents {
+				if m.adminResource == management.ResourceModalities {
+					created := "—"
+					if !item.CreatedAt.IsZero() {
+						created = item.CreatedAt.Format("02-01-2006 15:04")
+					}
+					line = fmt.Sprintf("%s[%s] %s   Creado: %s   %s", prefix, formatRecordID(item.ID), fixedDisplayWidth(item.Title, 45), created, statusLabel(item.Enabled))
+				} else if m.adminResource == management.ResourceStudents {
 					line = fmt.Sprintf("%s[%s] %s   ", prefix, formatRecordID(item.ID), fixedDisplayWidth(item.Title, 45))
 				} else {
 					nameWidth := max(8, maxWidth*45/100)
@@ -1670,6 +1815,80 @@ func (m Model) reportView() string {
 		footer = lipgloss.NewStyle().Width(width).MaxWidth(width).Render(footer)
 	}
 	return boxStyle.Render(lipgloss.JoinVertical(lipgloss.Left, body, "", footer))
+}
+
+func (m Model) servedStudentsView() string {
+	mealFilter := "Todos los servicios"
+	if m.servedMeal != nil {
+		mealFilter = mealName(*m.servedMeal)
+	}
+	rows := []string{
+		m.systemHeader(), "",
+		titleStyle.Render("Estudiantes atendidos"),
+		fmt.Sprintf("Fecha de servicio: %s   ·   Servicio: %s", m.servedDate.Format("02-01-2006"), mealFilter),
+		"",
+	}
+	if m.servedBusy {
+		rows = append(rows, mutedStyle.Render("Consultando atenciones registradas..."))
+	} else if m.servedError != "" {
+		rows = append(rows, warningStyle.Render("No se pudieron cargar las atenciones: "+m.servedError))
+	} else if len(m.servedItems) == 0 {
+		rows = append(rows, mutedStyle.Render("No hay estudiantes atendidos para esta fecha y servicio."))
+	} else {
+		rows = append(rows, mutedStyle.Render(fmt.Sprintf("%d atención(es) · seleccione una fila para consultar su detalle", len(m.servedItems))), "")
+		maxWidth := max(1, m.width-8)
+		visibleHeight := max(1, m.height-20)
+		start := 0
+		if m.servedIndex >= visibleHeight {
+			start = m.servedIndex - visibleHeight + 1
+		}
+		end := min(start+visibleHeight, len(m.servedItems))
+		for index := start; index < end; index++ {
+			item := m.servedItems[index]
+			prefix := "  "
+			if index == m.servedIndex {
+				prefix = "› "
+			}
+			name := strings.TrimSpace(item.LastName + ", " + item.FirstName)
+			line := fmt.Sprintf("%s[%s] %s   DNI %s · Código %s · %s · %s",
+				prefix, formatRecordID(item.RegistrationID), fixedDisplayWidth(name, 45), item.DNI, item.StudentCode,
+				mealName(item.Meal), item.RegisteredAt.Format("15:04:05"))
+			line = lipgloss.NewStyle().Width(maxWidth).Render(truncateDisplayWidth(line, maxWidth))
+			if index == m.servedIndex {
+				line = rowSelectedStyle.Render(line)
+			}
+			rows = append(rows, line)
+		}
+	}
+	if m.servedDetailMode && len(m.servedItems) > 0 && m.servedIndex < len(m.servedItems) {
+		item := m.servedItems[m.servedIndex]
+		rows = []string{
+			m.systemHeader(), "",
+			labelStyle.Render("Detalle completo de atención · Registro #" + formatRecordID(item.RegistrationID)), "",
+			fieldLine("Fecha de atención", item.RegisteredAt.Format("02-01-2006 15:04:05")),
+			fieldLine("Servicio", mealName(item.Meal)),
+			fieldLine("Estudiante ID", formatRecordID(item.StudentID)),
+			fieldLine("DNI", item.DNI),
+			fieldLine("Código universitario", item.StudentCode),
+			fieldLine("Apellidos", item.LastName),
+			fieldLine("Nombres", item.FirstName),
+			fieldLine("Escuela profesional", item.ProfessionalSchool),
+			fieldLine("Programa académico", item.AcademicProgram),
+			fieldLine("Facultad", item.Faculty),
+			fieldLine("Modalidad de acceso", item.AccessModality),
+			fieldLine("Ventanilla", item.WindowName),
+			fieldLine("Programación ID", formatRecordID(item.ScheduleID)),
+		}
+	}
+	help := "←/→ Fecha   B Desayuno   A Almuerzo   C Cena   T Todos   ↑/↓ Seleccionar   V Detalle   R Actualizar   ESC Volver"
+	if m.servedDetailMode {
+		help = "ESC/ENTER Volver al listado"
+	}
+	width := max(1, m.width-6)
+	height := max(1, m.height-8)
+	body := lipgloss.NewStyle().Width(width).MaxWidth(width).Height(height).Render(lipgloss.JoinVertical(lipgloss.Left, rows...))
+	footer := lipgloss.NewStyle().Width(width).MaxWidth(width).BorderTop(true).BorderForeground(lipgloss.Color("#A1A1AA")).PaddingTop(1).Render(mutedStyle.Render(truncateDisplayWidth(help, max(1, width-2))))
+	return boxStyle.Render(lipgloss.JoinVertical(lipgloss.Left, body, footer))
 }
 
 func (m Model) reportRows() []string {

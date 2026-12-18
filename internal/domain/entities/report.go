@@ -45,3 +45,21 @@ type FreeAttendanceReport struct {
 	WindowName   string
 	CategoryName string
 }
+
+// StudentAttendanceReport describes a beneficiary student served in one meal turn.
+type StudentAttendanceReport struct {
+	RegistrationID     int64
+	ScheduleID         int64
+	RegisteredAt       time.Time
+	Meal               MealType
+	StudentID          int64
+	StudentCode        string
+	DNI                string
+	FirstName          string
+	LastName           string
+	ProfessionalSchool string
+	AcademicProgram    string
+	Faculty            string
+	AccessModality     string
+	WindowName         string
+}

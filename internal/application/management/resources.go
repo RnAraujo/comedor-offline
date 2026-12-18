@@ -35,6 +35,7 @@ type Record struct {
 	ID           int64
 	Title        string
 	Description  string
+	CreatedAt    time.Time
 	GeneratedKey string
 	HasStatus    bool
 	Enabled      bool
@@ -89,7 +90,7 @@ func (s *Service) ListResource(ctx context.Context, resource Resource) ([]Record
 		}
 		rows := make([]Record, 0, len(items))
 		for _, item := range items {
-			rows = append(rows, Record{ID: item.ID, Title: item.Name, Description: "Alias " + item.Alias, HasStatus: true, Enabled: item.IsActive})
+			rows = append(rows, Record{ID: item.ID, Title: item.Name, Description: "Alias " + item.Alias, CreatedAt: item.CreatedAt, HasStatus: true, Enabled: item.IsActive})
 		}
 		return rows, nil
 	case ResourceSchedules:

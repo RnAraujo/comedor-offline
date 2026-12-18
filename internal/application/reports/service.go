@@ -45,3 +45,12 @@ func (s *Service) DailySummary(ctx context.Context, date time.Time) (Summary, er
 	}
 	return Summary{Daily: daily, Modalities: modalities, Schedules: schedules, Free: free}, nil
 }
+
+// StudentAttendances lists served beneficiary students for a date and optional meal.
+func (s *Service) StudentAttendances(ctx context.Context, date time.Time, meal *entities.MealType) ([]entities.StudentAttendanceReport, error) {
+	items, err := s.reports.StudentAttendances(ctx, date, meal)
+	if err != nil {
+		return nil, fmt.Errorf("load served students: %w", err)
+	}
+	return items, nil
+}
