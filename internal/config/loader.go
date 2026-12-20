@@ -37,6 +37,7 @@ func Load(path string) (*Config, error) {
 	cfg.Storage.DatabasePath = resolvePath(baseDir, cfg.Storage.DatabasePath)
 	cfg.Storage.LogPath = resolvePath(baseDir, cfg.Storage.LogPath)
 	cfg.Storage.BackupPath = resolvePath(baseDir, cfg.Storage.BackupPath)
+	cfg.Storage.ExportPath = resolvePath(baseDir, cfg.Storage.ExportPath)
 	return &cfg, nil
 }
 
@@ -55,6 +56,9 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Storage.BackupPath == "" {
 		c.Storage.BackupPath = "backups"
+	}
+	if c.Storage.ExportPath == "" {
+		c.Storage.ExportPath = "exports"
 	}
 	if c.Interface.Language == "" {
 		c.Interface.Language = "es"
@@ -84,6 +88,9 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.Storage.BackupPath) == "" {
 		missing = append(missing, "storage.backup_path")
+	}
+	if strings.TrimSpace(c.Storage.ExportPath) == "" {
+		missing = append(missing, "storage.export_path")
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("invalid config: missing %s", strings.Join(missing, ", "))

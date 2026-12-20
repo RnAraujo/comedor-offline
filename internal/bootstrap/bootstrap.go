@@ -24,6 +24,9 @@ func Build(configPath string) (*app.Application, func(), error) {
 	if err := os.MkdirAll(cfg.Storage.BackupPath, 0o755); err != nil {
 		return nil, nil, fmt.Errorf("create backup directory: %w", err)
 	}
+	if err := os.MkdirAll(cfg.Storage.ExportPath, 0o755); err != nil {
+		return nil, nil, fmt.Errorf("create export directory: %w", err)
+	}
 	db, err := database.Open(cfg.Storage.DatabasePath)
 	if err != nil {
 		return nil, nil, err

@@ -20,3 +20,6 @@
 
 # Backups
 backups/
+
+# Exportaciones CSV
+exports/

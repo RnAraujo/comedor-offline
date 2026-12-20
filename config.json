@@ -1,12 +1,13 @@
 {
   "application": {
     "name": "Comedor Offline",
-    "version": "0.9.1"
+    "version": "0.9.2"
   },
   "storage": {
     "database_path": "database/comedor.db",
     "log_path": "logs/comedor.log",
-    "backup_path": "backups"
+    "backup_path": "backups",
+    "export_path": "exports"
   },
   "institution": {
     "university": "Universidad Nacional del Altiplano",

@@ -179,4 +179,51 @@ WHERE s.service_date = ? AND r.registration_type = 'beneficiary'`
 	return items, nil
 }
 
+// AttendanceDetails lists every successful attendance registration for one date and meal.
+func (r *ReportsRepository) AttendanceDetails(ctx context.Context, date time.Time, meal entities.MealType) ([]entities.AttendanceDetail, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT r.id, r.registered_at, s.meal_type, r.registration_type,
+CASE WHEN r.provisional_student_id IS NOT NULL THEN 1 ELSE 0 END, r.window_name,
+COALESCE(NULLIF(st.dni, ''), NULLIF(ps.dni, ''), ''),
+COALESCE(NULLIF(st.student_code, ''), NULLIF(ps.student_code, ''), r.free_identifier),
+COALESCE(NULLIF(st.first_name, ''), NULLIF(ps.first_name, ''), r.free_name),
+COALESCE(NULLIF(st.last_name, ''), NULLIF(ps.last_name, ''), ''),
+COALESCE(st.professional_school, ''), COALESCE(st.academic_program, ''), COALESCE(st.faculty, ''),
+COALESCE(a.name, ''), COALESCE(c.name, '')
+FROM meal_registrations r
+JOIN service_schedules s ON s.id = r.schedule_id
+LEFT JOIN students st ON st.id = r.student_id
+LEFT JOIN access_modalities a ON a.id = st.access_modality_id
+LEFT JOIN provisional_students ps ON ps.id = r.provisional_student_id
+LEFT JOIN provisional_categories c ON c.id = r.provisional_category_id
+WHERE s.service_date = ? AND s.meal_type = ?
+ORDER BY r.registered_at, r.id`, date.Format("2006-01-02"), string(meal))
+	if err != nil {
+		return nil, fmt.Errorf("query attendance details: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]entities.AttendanceDetail, 0)
+	for rows.Next() {
+		var item entities.AttendanceDetail
+		var registeredAt string
+		var provisional int
+		if err := rows.Scan(&item.RegistrationID, &registeredAt, &item.Meal, &item.RegistrationType,
+			&provisional, &item.WindowName, &item.DNI, &item.StudentCode, &item.FirstName,
+			&item.LastName, &item.ProfessionalSchool, &item.AcademicProgram, &item.Faculty,
+			&item.AccessModality, &item.ProvisionalCategory); err != nil {
+			return nil, fmt.Errorf("scan attendance detail: %w", err)
+		}
+		item.Provisional = provisional != 0
+		item.RegisteredAt, err = parseSQLiteTime(registeredAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse attendance detail timestamp: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read attendance details: %w", err)
+	}
+	return items, nil
+}
+
 var _ domainrepo.ReportRepository = (*ReportsRepository)(nil)

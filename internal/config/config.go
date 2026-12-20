@@ -17,6 +17,7 @@ type StorageConfig struct {
 	DatabasePath string `json:"database_path"`
 	LogPath      string `json:"log_path"`
 	BackupPath   string `json:"backup_path"`
+	ExportPath   string `json:"export_path"`
 }
 
 type InstitutionConfig struct {

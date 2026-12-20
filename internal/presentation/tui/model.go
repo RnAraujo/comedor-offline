@@ -55,6 +55,14 @@ type servedStudentsMsg struct {
 	err   error
 }
 
+type attendanceExportMsg struct {
+	date  time.Time
+	meal  entities.MealType
+	path  string
+	count int
+	err   error
+}
+
 type authStateMsg struct {
 	needsBootstrap bool
 	accessKey      string
@@ -141,6 +149,9 @@ type Model struct {
 	servedIndex       int
 	servedBusy        bool
 	servedError       string
+	servedExporting   bool
+	servedNotice      string
+	servedNoticeError bool
 	adminMode         bool
 	adminPage         string
 	adminResource     management.Resource
@@ -362,6 +373,15 @@ func loadServedStudents(service *reports.Service, date time.Time, meal *entities
 	}
 }
 
+func exportAttendanceCSV(service *reports.Service, date time.Time, meal entities.MealType, directory string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		result, err := service.ExportAttendanceCSV(ctx, date, meal, directory)
+		return attendanceExportMsg{date: date, meal: meal, path: result.Path, count: result.Count, err: err}
+	}
+}
+
 func loadAdminList(service *management.Service, resource management.Resource, pageSize int, query string) tea.Cmd {
 	return loadAdminPage(service, resource, 0, pageSize, query)
 }
@@ -539,6 +559,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.servedIndex >= len(m.servedItems) {
 					m.servedIndex = max(0, len(m.servedItems)-1)
 				}
+			}
+		}
+	case attendanceExportMsg:
+		if sameCalendarDate(msg.date, m.servedDate) && m.servedMeal != nil && msg.meal == *m.servedMeal {
+			m.servedExporting = false
+			if msg.err != nil {
+				m.servedNotice = "No se pudo exportar el CSV: " + msg.err.Error()
+				m.servedNoticeError = true
+			} else {
+				m.servedNotice = fmt.Sprintf("CSV exportado (%d atención(es)): %s", msg.count, msg.path)
+				m.servedNoticeError = false
 			}
 		}
 	case adminListMsg:
@@ -749,6 +780,9 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.servedItems = nil
 		m.servedBusy = true
 		m.servedError = ""
+		m.servedExporting = false
+		m.servedNotice = ""
+		m.servedNoticeError = false
 		return m, loadServedStudents(m.reports, m.servedDate, m.servedMeal)
 	case key.Matches(msg, m.keys.settings):
 		if m.operator != nil && m.operator.Role != entities.RoleAdmin {
@@ -1161,6 +1195,19 @@ func (m Model) updateServedKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.reloadServedStudents()
 	case "r":
 		return m.reloadServedStudents()
+	case "e":
+		if m.servedExporting {
+			return m, nil
+		}
+		if m.servedMeal == nil {
+			m.servedNotice = "Seleccione un servicio específico (B Desayuno, A Almuerzo o C Cena) para exportar."
+			m.servedNoticeError = true
+			return m, nil
+		}
+		m.servedExporting = true
+		m.servedNotice = ""
+		m.servedNoticeError = false
+		return m, exportAttendanceCSV(m.reports, m.servedDate, *m.servedMeal, m.config.Storage.ExportPath)
 	case "v":
 		if len(m.servedItems) > 0 && m.servedIndex >= 0 && m.servedIndex < len(m.servedItems) {
 			m.servedDetailMode = true
@@ -1172,6 +1219,9 @@ func (m Model) updateServedKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m Model) reloadServedStudents() (tea.Model, tea.Cmd) {
 	m.servedBusy = true
 	m.servedError = ""
+	m.servedExporting = false
+	m.servedNotice = ""
+	m.servedNoticeError = false
 	m.servedItems = nil
 	m.servedIndex = 0
 	return m, loadServedStudents(m.reports, m.servedDate, m.servedMeal)
@@ -1820,6 +1870,15 @@ func (m Model) servedStudentsView() string {
 		fmt.Sprintf("Fecha de servicio: %s   ·   Servicio: %s", m.servedDate.Format("02-01-2006"), mealFilter),
 		"",
 	}
+	if m.servedExporting {
+		rows = append(rows, mutedStyle.Render("Exportando reporte de atenciones a CSV..."), "")
+	} else if m.servedNotice != "" {
+		noticeStyle := successStyle
+		if m.servedNoticeError {
+			noticeStyle = warningStyle
+		}
+		rows = append(rows, noticeStyle.Render(m.servedNotice), "")
+	}
 	if m.servedBusy {
 		rows = append(rows, mutedStyle.Render("Consultando atenciones registradas..."))
 	} else if m.servedError != "" {
@@ -1872,7 +1931,7 @@ func (m Model) servedStudentsView() string {
 			fieldLine("Programación ID", formatRecordID(item.ScheduleID)),
 		}
 	}
-	help := "←/→ Fecha   B Desayuno   A Almuerzo   C Cena   T Todos   ↑/↓ Seleccionar   V Detalle   R Actualizar   ESC Volver"
+	help := "←/→ Fecha   B Desayuno   A Almuerzo   C Cena   T Todos   ↑/↓ Seleccionar   V Detalle   R Actualizar   E Exportar CSV   ESC Volver"
 	if m.servedDetailMode {
 		help = "ESC/ENTER Volver al listado"
 	}

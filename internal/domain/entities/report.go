@@ -46,6 +46,25 @@ type FreeAttendanceReport struct {
 	CategoryName string
 }
 
+// AttendanceDetail describes one successful attendance registration of any kind.
+type AttendanceDetail struct {
+	RegistrationID      int64
+	RegisteredAt        time.Time
+	Meal                MealType
+	RegistrationType    RegistrationType
+	Provisional         bool
+	WindowName          string
+	DNI                 string
+	StudentCode         string
+	FirstName           string
+	LastName            string
+	ProfessionalSchool  string
+	AcademicProgram     string
+	Faculty             string
+	AccessModality      string
+	ProvisionalCategory string
+}
+
 // StudentAttendanceReport describes a beneficiary student served in one meal turn.
 type StudentAttendanceReport struct {
 	RegistrationID     int64

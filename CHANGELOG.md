@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.2] - Exportación CSV de atenciones
+
+- Se añadió la exportación CSV del reporte de atenciones por fecha y tipo de servicio (desayuno, almuerzo o cena), incluyendo beneficiarios, atenciones libres y comensales provisionales.
+- El archivo se genera en la carpeta configurada en `storage.export_path` con el nombre `atenciones_AAAA-MM-DD_<servicio>.csv`, en UTF-8 con BOM.
+- La vista F7 permite exportar con la tecla `E` usando la fecha y el servicio seleccionados (B/A/C).
+- Se agregó la ruta de exportación a la configuración, con valor predeterminado `exports`.
+
 ## [0.9.1] - Ajustes de estudiantes y pantalla
 
 - Se eliminó el campo UUID del modelo y del esquema. La migración de esquema 1 a 2 conserva los demás campos y relaciones de estudiantes existentes.
