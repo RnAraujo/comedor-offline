@@ -568,7 +568,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.servedNotice = "No se pudo exportar el CSV: " + msg.err.Error()
 				m.servedNoticeError = true
 			} else {
-				m.servedNotice = fmt.Sprintf("CSV exportado (%d atención(es)): %s", msg.count, msg.path)
+				m.servedNotice = fmt.Sprintf("Reporte CSV creado (%d atención(es)): %s", msg.count, msg.path)
 				m.servedNoticeError = false
 			}
 		}
@@ -1200,7 +1200,7 @@ func (m Model) updateServedKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.servedMeal == nil {
-			m.servedNotice = "Seleccione un servicio específico (B Desayuno, A Almuerzo o C Cena) para exportar."
+			m.servedNotice = "Seleccione un servicio (B Desayuno, A Almuerzo o C Cena) para exportar."
 			m.servedNoticeError = true
 			return m, nil
 		}
@@ -1870,15 +1870,6 @@ func (m Model) servedStudentsView() string {
 		fmt.Sprintf("Fecha de servicio: %s   ·   Servicio: %s", m.servedDate.Format("02-01-2006"), mealFilter),
 		"",
 	}
-	if m.servedExporting {
-		rows = append(rows, mutedStyle.Render("Exportando reporte de atenciones a CSV..."), "")
-	} else if m.servedNotice != "" {
-		noticeStyle := successStyle
-		if m.servedNoticeError {
-			noticeStyle = warningStyle
-		}
-		rows = append(rows, noticeStyle.Render(m.servedNotice), "")
-	}
 	if m.servedBusy {
 		rows = append(rows, mutedStyle.Render("Consultando atenciones registradas..."))
 	} else if m.servedError != "" {
@@ -1938,8 +1929,27 @@ func (m Model) servedStudentsView() string {
 	width := max(1, m.width-6)
 	height := max(1, m.height-8)
 	body := lipgloss.NewStyle().Width(width).MaxWidth(width).Height(height).Render(lipgloss.JoinVertical(lipgloss.Left, rows...))
-	footer := lipgloss.NewStyle().Width(width).MaxWidth(width).BorderTop(true).BorderForeground(lipgloss.Color("#A1A1AA")).PaddingTop(1).Render(mutedStyle.Render(truncateDisplayWidth(help, max(1, width-2))))
+	statusText, statusRender := m.servedStatus()
+	statusLine := statusRender.Render(truncateDisplayWidth(statusText, max(1, width-2)))
+	footer := lipgloss.NewStyle().Width(width).MaxWidth(width).BorderTop(true).BorderForeground(lipgloss.Color("#A1A1AA")).PaddingTop(1).Render(statusLine + "\n" + mutedStyle.Render(truncateDisplayWidth(help, max(1, width-2))))
 	return boxStyle.Render(lipgloss.JoinVertical(lipgloss.Left, body, footer))
+}
+
+func (m Model) servedStatus() (string, lipgloss.Style) {
+	switch {
+	case m.servedExporting:
+		return "Exportando reporte de atenciones a CSV...", statusStyle
+	case m.servedNotice != "" && m.servedNoticeError:
+		return m.servedNotice, warningStyle
+	case m.servedNotice != "":
+		return m.servedNotice, successStyle
+	case m.servedError != "":
+		return "No se pudieron cargar las atenciones: " + m.servedError, warningStyle
+	case m.servedBusy:
+		return "Consultando atenciones registradas...", statusStyle
+	default:
+		return "Seleccione fecha y servicio (B/A/C) y presione E para exportar CSV.", statusStyle
+	}
 }
 
 func (m Model) reportRows() []string {
